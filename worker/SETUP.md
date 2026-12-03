@@ -44,7 +44,7 @@ Worker `fin-sync` → **Settings** → **Variables and Secrets** → **Add**:
 |---|---|---|
 | **Secret** | `NOTION_TOKEN` | the `ntn_…` secret from step 2 |
 | **Secret** | `SYNC_KEY` | the key from step 4 |
-| Text | `ALLOWED_ORIGINS` | the app address(es) from step 5, comma-separated, no trailing slash. e.g. `https://fin.ibrahimmustafaopu.com,http://localhost:8000` |
+| Text | `ALLOWED_ORIGINS` | the app's **origin** only: scheme + host (+ port), no path, comma-separated. GitHub Pages at `https://ibrahim787898m.github.io/OPU-FIN/` → `https://ibrahim787898m.github.io`. Local → `http://localhost:8000`. The app shows the exact value under Settings → Notion sync. |
 | Text | `DATABASES` | the JSON line in `worker/my-databases.txt` (git-ignored) |
 
 **Deploy** after saving.
@@ -72,7 +72,9 @@ Worker → **Edit code** → paste the new file → **Deploy**. Settings stay.
 ## If something goes wrong
 | You see | Fix |
 |---|---|
-| "Can't reach the Worker" | Check the address; check `ALLOWED_ORIGINS` matches the app address exactly |
+| "Can't reach https://…" | The Worker address is wrong: copy it from Cloudflare → Workers & Pages → fin-sync |
+| "The Worker answered but blocked this page" | `ALLOWED_ORIGINS` doesn't match the page's origin, or the Worker still runs Hello World: paste `fin-sync.js` and Deploy |
+| "Open the app … not as a file" | Don't double-click `index.html`: run `python3 -m http.server 8000` in the folder and open `http://localhost:8000` |
 | "Origin not allowed" | Same: add the app's address to `ALLOWED_ORIGINS` |
 | "Wrong sync key" | The key in the app and `SYNC_KEY` differ |
 | A ✕ next to a database | Connect the integration to that database (step 3), or fix its id in `DATABASES` |

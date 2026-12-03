@@ -485,7 +485,15 @@ async function api(path, opt = {}) {
   const base = S.sync.url.trim().replace(/\/+$/, '');
   let r;
   try { r = await fetch(base + path, { ...opt, headers: { Authorization: 'Bearer ' + S.sync.key, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } }); }
-  catch { throw new Error(navigator.onLine ? 'Can’t reach the Worker (address, or ALLOWED_ORIGINS?)' : 'Offline'); }
+  catch {
+    if (!navigator.onLine) throw new Error('Offline');
+    if (location.protocol === 'file:') throw new Error('Open the app at http://localhost:8000 or its https:// address, not as a file: a Worker can’t allow file pages.');
+    let reached = false;   // a no-cors request succeeds if the server answered at all, even with CORS refused
+    try { await fetch(base + '/ping', { mode: 'no-cors', cache: 'no-store' }); reached = true; } catch { /* not reachable */ }
+    throw new Error(reached
+      ? `The Worker answered but blocked this page. Put ${location.origin} in ALLOWED_ORIGINS (exactly that, no path, no trailing slash), and check the Worker runs fin-sync.js, not the Hello World code.`
+      : `Can’t reach ${base}. Check the Worker address: copy it from Cloudflare → Workers & Pages → fin-sync.`);
+  }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Worker error ' + r.status);
   return j;
@@ -939,6 +947,7 @@ const VIEWS = {
         <form class="fields" data-form="sync" autocomplete="off">
           <label class="fld w">Worker address<input name="url" type="url" placeholder="https://fin-sync.<you>.workers.dev" value="${esc(S.sync.url)}"></label>
           <label class="fld w">Sync key<input name="key" type="password" placeholder="${S.sync.key ? '•••••••• (saved, encrypted)' : '64-character key'}" autocomplete="off"></label>
+          <p class="note w">This page’s address for <code>ALLOWED_ORIGINS</code>: <b>${esc(location.protocol === 'file:' ? '(a file — open it through http://localhost instead)' : location.origin)}</b></p>
           <div class="w" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri">Save & test</button>${connected() ? `<button type="button" class="btn" data-act="syncNow">${I('sync')} Sync now</button><button type="button" class="btn bad" data-act="disconnect">Disconnect</button>` : ''}</div>
         </form>
         ${p ? `<div class="ping">${Object.entries(p.kinds || {}).map(([k, v]) => `<div>${v.ok ? (v.missing ? '<span class="tag warn">!</span>' : '<span class="tag good">✓</span>') : '<span class="tag bad">✕</span>'} ${esc(k)}${v.missing ? ' <span class="faint">missing: ' + esc(v.missing.join(', ')) + '</span>' : ''}${v.error ? ' <span class="faint">' + esc(v.error) + '</span>' : ''}</div>`).join('')}<div class="faint">checked ${ago(p.at)}</div></div>` : ''}

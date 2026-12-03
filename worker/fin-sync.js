@@ -289,24 +289,28 @@ async function push(env, body) {
   return { results };
 }
 
-/* ---------- request handling ---------- */
-function cors(origin, env) {
-  const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  return allowed.includes(origin) ? {
-    'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400',
-  } : null;
+/* ---------- request handling ----------
+   CORS headers go on every answer (even refusals) so the app can show the real reason, like
+   "Origin not allowed". That opens nothing: every request still needs the sync key, and a page
+   whose address isn't in ALLOWED_ORIGINS gets only that error. */
+function allowedOrigin(origin, env) {
+  return String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean).includes(origin);
 }
 
 export default {
   async fetch(request, env) {
-    const origin = request.headers.get('Origin') || '', head = cors(origin, env);
+    const origin = request.headers.get('Origin') || '';
+    const head = {
+      'Access-Control-Allow-Origin': origin || '*', 'Vary': 'Origin',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '600',
+    };
     const reply = (data, status = 200) => new Response(JSON.stringify(data), {
-      status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(head || {}) },
+      status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...head },
     });
-    if (!head) return reply({ ok: false, error: 'Origin not allowed' }, 403);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: head });
+    if (!allowedOrigin(origin, env))
+      return reply({ ok: false, error: `Origin not allowed: add ${origin || '(no origin)'} to ALLOWED_ORIGINS in the Worker settings` }, 403);
     try {
       if (!env.NOTION_TOKEN || !env.SYNC_KEY) throw new HttpError(500, 'Worker is missing NOTION_TOKEN or SYNC_KEY');
       const auth = request.headers.get('Authorization') || '';
