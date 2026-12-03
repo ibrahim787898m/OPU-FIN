@@ -1,0 +1,5 @@
+# private: Notion database ids, backups and exports
+worker/my-databases.txt
+*.csv
+opu-fin-backup-*.json
+.DS_Store

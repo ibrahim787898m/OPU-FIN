@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<!-- No outside scripts, fonts or images: the only network call is to your own sync Worker. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>OPU/FIN</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0c10'/%3E%3Crect x='1.5' y='1.5' width='61' height='61' rx='12.5' fill='none' stroke='%232c3343' stroke-width='3'/%3E%3Cpath d='M20 46V18h20M20 32h15' fill='none' stroke='%23e7eaf0' stroke-width='6.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M41 50 L51 14' stroke='%23b8f34a' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#0a0c10">
+<style>
+:root{
+  --bg:#0a0c10; --panel:#11141b; --panel2:#161a23; --line:#222836; --line2:#2c3343;
+  --text:#e7eaf0; --dim:#8a93a6; --faint:#566074;
+  --acc:#b8f34a; --acc-d:rgba(184,243,74,.12);
+  /* chart series (dark steps of the validated palette) + reserved status colours */
+  --inc:#338ced; --exp:#e76624; --good:#0aac23; --good-tx:#53c556; --warn:#fbb315; --bad:#dc3c3d;
+  --grid:#232a37; --axis:#3a4357;
+  --r:14px; --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background:
+  radial-gradient(900px 500px at 85% -10%,rgba(184,243,74,.06),transparent 60%),
+  radial-gradient(700px 500px at -10% 110%,rgba(51,140,237,.06),transparent 60%);z-index:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+a{color:var(--acc)}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.num,.a,.v,td.n{font-variant-numeric:tabular-nums}
+
+/* ---------- lock ---------- */
+#lock{position:fixed;inset:0;display:grid;place-items:center;padding:20px;z-index:5}
+.lockbox{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:30px 26px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.04em}
+.brand .mk{width:30px;height:30px;border-radius:9px;background:var(--panel2);border:1px solid var(--line2);display:grid;place-items:center;color:var(--acc)}
+.brand b{color:var(--acc)}
+.lockbox h2{font-size:20px;margin:22px 0 4px}
+.lockbox p{color:var(--dim);font-size:13.5px;margin-bottom:16px}
+.lockbox .msg{min-height:20px;font-size:13px;color:var(--bad);margin-top:10px}
+.lockbox .small{display:block;margin-top:18px;font-size:12.5px;color:var(--faint);text-align:center}
+.lockbox .small button{color:var(--dim);text-decoration:underline}
+
+/* ---------- layout ---------- */
+#app{display:none;position:relative;z-index:1;min-height:100vh;grid-template-columns:232px 1fr}
+#app.on{display:grid}
+#side{position:sticky;top:0;height:100vh;padding:20px 14px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:6px;background:rgba(10,12,16,.6);backdrop-filter:blur(8px)}
+#side .brand{padding:4px 8px 16px}
+.nav{display:flex;align-items:center;gap:11px;padding:9px 11px;border-radius:10px;color:var(--dim);font-weight:500;width:100%;text-align:left}
+.nav:hover{background:var(--panel);color:var(--text)}
+.nav.on{background:var(--acc-d);color:var(--acc)}
+.side-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px}
+.side-foot .tools{display:flex;gap:6px}
+main{padding:28px clamp(16px,3vw,40px) 60px;max-width:1240px;width:100%;min-width:0;margin:0 auto}
+.mbar{display:none}
+#tabs{display:none}
+@media (max-width:860px){
+  #app.on{grid-template-columns:minmax(0,1fr)}
+  #side{display:none}
+  main{padding:14px 14px calc(96px + env(safe-area-inset-bottom))}
+  .mbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .mbar .tools{display:flex;gap:6px;align-items:center}
+  #tabs{display:flex;position:fixed;z-index:3;left:0;right:0;bottom:0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(13,15,20,.92);backdrop-filter:blur(12px);border-top:1px solid var(--line);justify-content:space-around}
+  #tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--dim);padding:4px 10px;border-radius:10px;min-width:60px}
+  #tabs button.on{color:var(--acc)}
+  #tabs .add{background:var(--acc);color:#0a0c10;border-radius:14px;width:48px;min-width:48px;height:42px;justify-content:center;align-self:center}
+  #tabs .add svg{width:22px;height:22px}
+}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+.top h1{font-size:26px;letter-spacing:-.02em;line-height:1.2}
+.top p{color:var(--dim);font-size:14px}
+.top .acts{display:flex;gap:8px;flex-wrap:wrap}
+
+/* ---------- pieces ---------- */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.card h3{font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.card h3 small{font-weight:400;color:var(--faint);font-size:12.5px}
+.card h3 .lnk{font-weight:500;font-size:12.5px;color:var(--dim)}
+.card h3 .lnk:hover{color:var(--text)}
+.stack{display:flex;flex-direction:column;gap:14px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.stats{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
+.cols{display:grid;gap:14px;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+@media (max-width:1100px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:420px){.stats{gap:10px}.stat{padding:14px}.stat .v{font-size:20px!important}}
+.stat .k{font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:6px}
+.stat .v{font-size:26px;font-weight:650;letter-spacing:-.02em;margin-top:4px;line-height:1.2}
+.stat .s{font-size:12.5px;color:var(--faint);margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 14px;border-radius:10px;background:var(--panel2);border:1px solid var(--line2);font-weight:550;font-size:14px;white-space:nowrap}
+.btn:hover{border-color:var(--faint)}
+.btn.pri{background:var(--acc);color:#0a0c10;border-color:var(--acc)}
+.btn.pri:hover{filter:brightness(1.06)}
+.btn.bad{color:#ff8a8a;border-color:rgba(220,60,61,.45)}
+.btn.sm{padding:6px 10px;font-size:13px;border-radius:9px}
+.btn.icon{padding:8px;border-radius:10px}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.full{width:100%}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{padding:6px 12px;border-radius:99px;border:1px solid var(--line2);color:var(--dim);font-size:13px;font-weight:500}
+.chip.on{background:var(--acc-d);border-color:rgba(184,243,74,.35);color:var(--acc)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.filters select,.filters input{background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:13.5px;min-width:0}
+.filters input{flex:1;min-width:160px}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line2);color:var(--dim);white-space:nowrap}
+.tag.good{color:var(--good-tx);border-color:rgba(10,172,35,.4)}
+.tag.warn{color:var(--warn);border-color:rgba(251,179,21,.4)}
+.tag.bad{color:#ff7b7b;border-color:rgba(220,60,61,.5)}
+.muted{color:var(--dim)} .faint{color:var(--faint)}
+.pos{color:var(--good-tx)} .neu{color:var(--dim)}
+.empty{text-align:center;color:var(--dim);padding:30px 10px;font-size:14px}
+.empty b{display:block;color:var(--text);font-size:16px;margin-bottom:4px}
+
+/* rows */
+.list{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:12px;padding:10px 6px;border-bottom:1px solid var(--line);width:100%;text-align:left;border-radius:8px}
+.row:last-child{border-bottom:0}
+button.row:hover{background:var(--panel2)}
+.row .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line2);color:var(--dim);flex:none}
+.row .ic.in{color:var(--good-tx)} .row .ic.out{color:#f39a6b}
+.row .t{flex:1;min-width:0;display:flex;flex-direction:column}
+.row .t b{font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t small{color:var(--faint);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .a{font-weight:600;text-align:right;white-space:nowrap}
+.row .a small{display:block;font-weight:400;font-size:12px;color:var(--faint)}
+.day{font-size:12px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;padding:14px 6px 4px;display:flex;justify-content:space-between}
+.pend{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--warn);margin-left:6px;vertical-align:middle}
+.failed{color:#ff7b7b;margin-left:6px}
+
+/* bars */
+.bar{height:8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--inc);max-width:100%}
+.bar i.good{background:var(--good)} .bar i.warn{background:var(--warn)} .bar i.bad{background:var(--bad)} .bar i.acc{background:var(--acc)}
+.brow{padding:10px 6px;border-bottom:1px solid var(--line);width:100%;text-align:left;display:block;border-radius:8px}
+.brow:last-child{border-bottom:0}
+button.brow:hover{background:var(--panel2)}
+.brow .l{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:14px}
+.brow .l b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .l span{color:var(--dim);font-size:13px;white-space:nowrap}
+.brow .m{display:flex;justify-content:space-between;font-size:12px;color:var(--faint);margin-top:4px}
+
+/* account cards */
+.acct{cursor:pointer;text-align:left;width:100%;display:flex;flex-direction:column;justify-content:flex-start;transition:border-color .15s}
+.acct:hover{border-color:var(--line2)}
+.acct .ty{font-size:12px;color:var(--faint);display:flex;justify-content:space-between;align-items:center}
+.acct .nm{font-weight:600;margin-top:2px}
+.acct .bal{font-size:24px;font-weight:650;letter-spacing:-.02em;margin-top:10px}
+.acct .cc{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dim);margin-top:10px}
+
+/* table */
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{font-size:12px;color:var(--faint);font-weight:600;text-align:left;padding:8px;border-bottom:1px solid var(--line2)}
+.tbl td{padding:9px 8px;border-bottom:1px solid var(--line)}
+.tbl .n{text-align:right}
+.tbl tr.tot td{font-weight:650;border-top:1px solid var(--line2)}
+.scroll{overflow-x:auto}
+
+/* chart */
+.chart{width:100%;height:auto;display:block;overflow:visible}
+.chart text{fill:var(--dim);font-size:11px;font-family:var(--sans)}
+.chart .gl{stroke:var(--grid);stroke-width:1}
+.chart .ax{stroke:var(--axis);stroke-width:1}
+.chart .grp:hover path,.chart .grp:focus path{filter:brightness(1.2)}
+.chart .grp:focus{outline:none}
+.chart .grp:focus .hit{stroke:var(--line2)}
+.legend{display:flex;gap:14px;font-size:12.5px;color:var(--dim);margin-bottom:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+#tip{position:fixed;z-index:50;pointer-events:none;background:#1b2030;border:1px solid var(--line2);border-radius:10px;padding:9px 11px;font-size:12.5px;min-width:150px;box-shadow:0 10px 30px rgba(0,0,0,.4);display:none}
+#tip .h{color:var(--dim);margin-bottom:5px;font-size:12px}
+#tip .r{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#tip .r span{display:flex;align-items:center;gap:6px;color:var(--dim)}
+#tip .r i{width:12px;height:2px;border-radius:2px;display:inline-block}
+#tip .r b{font-variant-numeric:tabular-nums}
+
+/* modal */
+#modal{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:rgba(5,6,9,.66);backdrop-filter:blur(3px);padding:16px}
+#modal.on{display:flex}
+.sheet{width:100%;max-width:520px;max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:18px;padding:20px;box-shadow:0 30px 90px rgba(0,0,0,.5)}
+.sheet .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.sheet .hd h2{font-size:18px}
+.sheet .ft{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.sheet .ft .grow{margin-right:auto}
+.note{font-size:13px;color:var(--dim);margin-top:6px}
+@media (max-width:600px){
+  #modal{align-items:flex-end;padding:0}
+  .sheet{max-width:none;border-radius:18px 18px 0 0;max-height:92vh;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fields .w{grid-column:1/-1}
+@media (max-width:420px){.fields{grid-template-columns:1fr}}
+.fld{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--dim);font-weight:500}
+.fld input,.fld select,.fld textarea,.inp{background:var(--bg);border:1px solid var(--line2);border-radius:10px;padding:10px 11px;font-size:15px;color:var(--text);width:100%}
+.fld textarea{min-height:70px;resize:vertical}
+.fld input:focus,.fld select:focus,.fld textarea:focus,.inp:focus,.filters select:focus,.filters input:focus{outline:2px solid rgba(184,243,74,.45);outline-offset:0;border-color:transparent}
+.fld.chk{flex-direction:row;align-items:center;gap:9px;font-size:14px;color:var(--text)}
+.fld.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.fld .err{color:#ff8a8a;font-size:12px;display:none}
+.fld.bad .err{display:block}
+.fld.bad input,.fld.bad select{border-color:var(--bad)}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line2);border-radius:12px;padding:3px;margin-bottom:14px}
+.seg button{flex:1;padding:8px;border-radius:9px;color:var(--dim);font-weight:550;font-size:14px}
+.seg button.on{background:var(--panel2);color:var(--text);box-shadow:0 0 0 1px var(--line2)}
+
+/* sync pill */
+.pill{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--dim);padding:7px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);width:100%}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+.pill.ok i{background:var(--good)} .pill.busy i{background:var(--inc);animation:pulse 1s infinite} .pill.wait i{background:var(--warn)} .pill.err i{background:var(--bad)}
+.mbar .pill{width:auto;max-width:150px}
+.mbar .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes pulse{50%{opacity:.35}}
+#toast{position:fixed;z-index:60;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:.25s;background:#1b2030;border:1px solid var(--line2);padding:10px 16px;border-radius:12px;font-size:14px;pointer-events:none;max-width:calc(100vw - 32px)}
+#toast.on{opacity:1;transform:translateX(-50%)}
+@media (max-width:860px){#toast{bottom:calc(90px + env(safe-area-inset-bottom))}}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:7px 0;border-bottom:1px solid var(--line)}
+.kv:last-child{border-bottom:0}
+.kv span{color:var(--dim)}
+.ping{font-size:13px;margin-top:10px;display:grid;gap:4px}
+.mnav{display:inline-flex;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:3px}
+.mnav b{min-width:130px;text-align:center;font-size:14px;font-weight:600}
+.mnav button{padding:5px 9px;border-radius:8px;color:var(--dim)}
+.mnav button:hover{background:var(--panel2);color:var(--text)}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.menu button{display:flex;align-items:center;gap:10px;padding:14px;border-radius:12px;background:var(--panel2);border:1px solid var(--line2);font-weight:550}
+/* privacy mode: amounts blurred until you hover/tap them */
+body.priv .amt{filter:blur(7px);transition:filter .15s}
+body.priv .amt:hover{filter:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<div id="lock"><form class="lockbox" id="lockForm" autocomplete="off">
+  <div class="brand"><span class="mk" id="lockMk"></span><span>OPU<b>/</b>FIN</span></div>
+  <div id="lockBody"></div>
+</form></div>
+
+<div id="app">
+  <aside id="side"></aside>
+  <main id="main"></main>
+  <nav id="tabs"></nav>
+</div>
+<div id="modal"></div>
+<div id="tip" role="tooltip"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+/* =====================================================================================
+   OPU/FIN: a private finance tracker that mirrors the Notion "Finance Tracker".
+   - Everything on this device is encrypted (AES-GCM 256, key from your passphrase via
+     PBKDF2-SHA256, 600k rounds). The passphrase and the key are never stored.
+   - Two-way Notion sync goes through your own Cloudflare Worker (worker/fin-sync.js), which
+     is the only place the Notion key lives. The Worker address + sync key are kept inside
+     the encrypted vault.
+   Sections: helpers → schema → vault/lock → data edits → Notion sync → maths → charts →
+   views → forms → actions → start.
+   ===================================================================================== */
+
+/* ---------- helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => [...crypto.getRandomValues(new Uint8Array(9))].map(b => b.toString(16).padStart(2, '0')).join('');
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => iso(new Date());
+const ym = s => String(s || '').slice(0, 7);
+const curYM = () => today().slice(0, 7);
+const ymAdd = (m, n) => { const [y, mo] = m.split('-').map(Number); return iso(new Date(y, mo - 1 + n, 1)).slice(0, 7); };
+const ymLabel = (m, short) => m ? new Date(m + '-01T00:00').toLocaleDateString('en-CA', short ? { month: 'short' } : { month: 'long', year: 'numeric' }) : '';
+const dLabel = s => s ? new Date(s + 'T00:00').toLocaleDateString('en-CA', { weekday: 'short', day: 'numeric', month: 'short' }) : 'No date';
+const dShort = s => s ? new Date(s + 'T00:00').toLocaleDateString('en-CA', { day: 'numeric', month: 'short' }) : '';
+const days = (a, b) => Math.round((new Date(b + 'T00:00') - new Date(a + 'T00:00')) / 864e5);
+const num = v => +v || 0;
+const r2 = v => Math.round(v * 100) / 100;
+const norm = v => (v === undefined || v === '' ? null : v);
+const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+const CUR = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
+const fmt = n => CUR.format(r2(num(n)) || 0);
+const money = (n, o = {}) => `<span class="amt${o.cls ? ' ' + o.cls : ''}">${o.sign && r2(n) > 0 ? '+' : ''}${fmt(n)}</span>`;
+const pct = v => v == null || !isFinite(v) ? '–' : Math.round(v * 100) + '%';
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms); }
+function download(name, text, type = 'application/json') {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  wallet: '<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20M16 15h2"/>',
+  pie: '<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
+  repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/>',
+  gear: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  eye: '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c7 0 11 7 11 7a18 18 0 0 1-3.2 4M6.6 6.6A18 18 0 0 0 1 12s4 7 11 7a10.7 10.7 0 0 0 5.4-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  sync: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>', down: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+  swap: '<path d="M4 8h15l-4-4M20 16H5l4 4"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  left: '<path d="M15 18l-6-6 6-6"/>', right: '<path d="M9 18l6-6-6-6"/>', card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
+};
+const I = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+/* ---------- schema (mirrors the Notion databases; field names match worker/fin-sync.js) ---------- */
+const ORDER = ['accounts', 'categories', 'goals', 'subscriptions', 'expenses', 'income', 'transfers', 'debts'];
+const TIERS = [['accounts', 'categories', 'goals'], ['subscriptions'], ['expenses', 'income', 'transfers', 'debts']];   // parents sync first
+const FIELDS = {
+  accounts: ['name', 'type', 'initial', 'limit'], categories: ['name', 'budget'],
+  goals: ['name', 'target', 'initial', 'deadline', 'done'],
+  subscriptions: ['name', 'price', 'shared', 'cycle', 'cat', 'status', 'start', 'account', 'link'],
+  expenses: ['name', 'amount', 'date', 'account', 'category', 'sub', 'notes'],
+  income: ['name', 'amount', 'date', 'account', 'source', 'notes'],
+  transfers: ['name', 'amount', 'date', 'type', 'from', 'to', 'goal', 'fromP', 'toP'],
+  debts: ['name', 'type', 'amount', 'repaid', 'status', 'due', 'account', 'notes'],
+};
+const REL = { account: 'accounts', category: 'categories', sub: 'subscriptions', from: 'accounts', to: 'accounts', goal: 'goals' };
+const isRel = (kind, f) => f in REL && FIELDS[kind].includes(f);
+const OPT = {
+  accType: ['Checking', 'Savings', 'Cash', 'Credit Card', 'Investment', 'Digital Wallet'],
+  source: ['Job', 'Gig Work', 'Freelance', 'Gift', 'Refund', 'Other'],
+  ttype: ['Move Money', 'Credit Card Payment', 'Savings', 'Investment', 'Transfer'],
+  cycle: ['Weekly', 'Monthly', 'Quarterly', 'Yearly', 'One-time'],
+  subCat: ['Streaming', 'Software', 'Productivity', 'Business', 'Education', 'Storage', 'Utilities', 'Finance', 'Health', 'Other'],
+  subStatus: ['Active', 'Paused', 'Cancelled'],
+  dType: ['They Owe Me', 'I Owe Them'], dStatus: ['Pending', 'Partially Paid', 'Settled'],
+};
+const LABEL = { accounts: 'account', categories: 'category', goals: 'goal', subscriptions: 'subscription', expenses: 'expense', income: 'income', transfers: 'transfer', debts: 'debt or loan' };
+
+/* =====================================================================================
+   Vault + lock. localStorage 'fin.vault' = {v, salt, iter, iv, ct}: the whole app state,
+   encrypted. Nothing else personal is ever written to storage.
+   ===================================================================================== */
+const VK = 'fin.vault', ITER = 600000, MIN_PW = 10;
+const te = new TextEncoder(), td = new TextDecoder(), AAD = te.encode('opu.fin/v1');
+let KEY = null, VAULT = null, S = null, saveT = null;
+const b64e = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function deriveKey(pw, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function seal(obj, key) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, key, te.encode(JSON.stringify(obj))));
+  return { iv: b64e(iv), ct: b64e(ct) };
+}
+async function unseal(box, key) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(box.iv), additionalData: AAD }, key, b64d(box.ct));
+  return JSON.parse(td.decode(pt));
+}
+const readVault = () => { try { const v = JSON.parse(localStorage.getItem(VK)); return v && v.ct ? v : null; } catch { return null; } };
+function save() { clearTimeout(saveT); saveT = setTimeout(persist, 250); }
+async function persist() {
+  clearTimeout(saveT);
+  if (!KEY || !S) return;
+  const box = await seal(S, KEY);
+  try { localStorage.setItem(VK, JSON.stringify({ v: 1, app: 'opu.fin', salt: VAULT.salt, iter: VAULT.iter, ...box, at: Date.now() })); }
+  catch { toast('Could not save on this device: storage is full.'); }
+}
+
+function fresh() {
+  return { v: 1, items: Object.fromEntries(ORDER.map(k => [k, []])), settings: { lockMin: 5, priv: false, lastAcc: {} },
+    sync: { url: '', key: '' }, meta: { pulled: {}, lastPull: 0, lastSync: 0, ping: null }, ignore: [] };
+}
+function migrate() {   // new fields get defaults here; never reshape saved data destructively
+  const f = fresh();
+  S = { ...f, ...S };
+  S.items = { ...f.items, ...S.items };
+  for (const k of ORDER) for (const it of S.items[k]) { it.f ??= {}; it.nf ??= {}; it.nd ??= {}; delete it._sent; }
+  S.settings = { ...f.settings, ...S.settings }; S.meta = { ...f.meta, ...S.meta }; S.sync = { ...f.sync, ...S.sync };
+}
+
+let fails = 0, waitUntil = 0;
+function showLock() {
+  const v = readVault(), body = $('#lockBody');
+  $('#lockMk').innerHTML = I('lock');
+  if (!window.crypto?.subtle) { body.innerHTML = '<h2>Can’t open here</h2><p>This browser blocks encryption on this address. Open the https:// site instead.</p>'; return; }
+  body.innerHTML = v ? `
+    <h2>Unlock</h2><p>Your data on this device is encrypted with your passphrase.</p>
+    <input class="inp" id="pw" type="password" placeholder="Passphrase" autocomplete="current-password" autofocus>
+    <button class="btn pri full" style="margin-top:12px" id="goBtn">Unlock</button>
+    <div class="msg" id="lockMsg"></div>
+    <span class="small">Forgot it? There is no reset. <button type="button" data-lock="erase">Erase this device</button> and sync again from Notion.</span>`
+    : `
+    <h2>Set a passphrase</h2><p>It encrypts everything this app stores on this device. It can’t be recovered, so keep it in your password manager. At least ${MIN_PW} characters (a few random words works well).</p>
+    <input class="inp" id="pw" type="password" placeholder="New passphrase" autocomplete="new-password" autofocus>
+    <input class="inp" id="pw2" type="password" placeholder="Type it again" autocomplete="new-password" style="margin-top:8px">
+    <button class="btn pri full" style="margin-top:12px" id="goBtn">Create my vault</button>
+    <div class="msg" id="lockMsg"></div>`;
+  setTimeout(() => $('#pw')?.focus(), 30);
+}
+$('#lockForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const msg = $('#lockMsg'), btn = $('#goBtn'), pw = $('#pw').value, v = readVault();
+  msg.textContent = '';
+  if (Date.now() < waitUntil) { msg.textContent = `Too many tries. Wait ${Math.ceil((waitUntil - Date.now()) / 1000)} s.`; return; }
+  if (!v) {
+    if (pw.length < MIN_PW) { msg.textContent = `Use at least ${MIN_PW} characters.`; return; }
+    if (pw !== $('#pw2').value) { msg.textContent = 'The two entries don’t match.'; return; }
+  }
+  btn.disabled = true; btn.textContent = v ? 'Unlocking…' : 'Creating…';
+  try {
+    if (v) {
+      const key = await deriveKey(pw, b64d(v.salt), v.iter);
+      try { S = await unseal(v, key); } catch { throw new Error('Wrong passphrase.'); }
+      KEY = key; VAULT = { salt: v.salt, iter: v.iter };
+    } else {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      KEY = await deriveKey(pw, salt, ITER); VAULT = { salt: b64e(salt), iter: ITER }; S = fresh();
+      await persist();
+    }
+    migrate(); enter();
+  } catch (x) {
+    fails++; if (fails >= 5) { waitUntil = Date.now() + 30e3; fails = 0; }
+    msg.textContent = x.message || String(x); btn.disabled = false; btn.textContent = v ? 'Unlock' : 'Create my vault';
+    $('#pw').select();
+  }
+});
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-lock="erase"]')) {
+    const t = prompt('This deletes the encrypted data on this device (Notion keeps its copy). Type ERASE to confirm.');
+    if (t === 'ERASE') { localStorage.removeItem(VK); location.reload(); }
+  }
+});
+function lock() { const p = KEY ? persist() : Promise.resolve(); p.finally(() => { KEY = null; S = null; location.replace(location.pathname); }); }
+
+/* auto-lock: after N idle minutes, or when you come back after N minutes away */
+let lastAct = Date.now(), hiddenAt = 0;
+['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true }));
+setInterval(() => { if (KEY && Date.now() - lastAct > S.settings.lockMin * 60e3) lock(); }, 10e3);
+document.addEventListener('visibilitychange', () => {
+  if (!KEY) return;
+  if (document.hidden) { hiddenAt = Date.now(); persist(); return; }
+  if (hiddenAt && Date.now() - hiddenAt > S.settings.lockMin * 60e3) return lock();
+  if (connected() && Date.now() - (S.meta.lastPull || 0) > 60e3) syncAll(false);
+});
+/* another tab of this app saved: load its copy (same key, so it decrypts) */
+addEventListener('storage', async e => {
+  if (e.key !== VK || !KEY || !e.newValue) return;
+  try { const v = JSON.parse(e.newValue); if (v.salt !== VAULT.salt) return lock(); S = await unseal(v, KEY); migrate(); render(); } catch { /* ignore */ }
+});
+
+/* =====================================================================================
+   Data edits. Each item: {id, nid (Notion page), f (values; relations hold local ids),
+   nf (Notion values last seen), nd (fields waiting to go out), at (edit time), del}.
+   ===================================================================================== */
+const live = k => S.items[k].filter(x => !x.del);
+const byId = (k, id) => id ? S.items[k].find(x => x.id === id) : null;
+const nameOf = (k, id) => { if (!id) return ''; const t = byId(k, id); return t && !t.del ? (t.f.name || 'Untitled') : ''; };
+const pending = it => !it.nid || it.del || Object.keys(it.nd).length > 0;
+
+function upsert(kind, id, vals) {
+  let it = byId(kind, id);
+  if (!it) { it = { id: uid(), nid: null, f: {}, nf: {}, nd: {}, at: 0 }; S.items[kind].push(it); }
+  for (const k of FIELDS[kind]) if (k in vals) {
+    const v = norm(vals[k]);
+    if (!same(it.f[k], v)) { it.f[k] = v; it.nd[k] = 1; }
+  }
+  it.at = Date.now(); it.failed = false; it.err = null;
+  save(); schedulePush(); render();
+  return it;
+}
+function removeItem(kind, id) {
+  const it = byId(kind, id); if (!it) return;
+  if (!it.nid) S.items[kind] = S.items[kind].filter(x => x !== it);
+  else { it.del = 1; it.at = Date.now(); it.failed = false; }
+  save(); schedulePush(); render();
+}
+
+/* =====================================================================================
+   Notion sync (two-way, through the Worker). Pull: Notion → here, except fields that wait
+   to go out. Push: changed fields as {old,new}; the Worker applies them if Notion still has
+   `old`, otherwise the newer edit wins. A full pull also removes rows deleted in Notion.
+   ===================================================================================== */
+const connected = () => !!(S?.sync.url && S?.sync.key);
+let syncing = false, pushing = false, pushAgain = false, pushT = null, syncErr = null;
+async function api(path, opt = {}) {
+  const base = S.sync.url.trim().replace(/\/+$/, '');
+  let r;
+  try { r = await fetch(base + path, { ...opt, headers: { Authorization: 'Bearer ' + S.sync.key, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } }); }
+  catch { throw new Error(navigator.onLine ? 'Can’t reach the Worker (address, or ALLOWED_ORIGINS?)' : 'Offline'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Worker error ' + r.status);
+  return j;
+}
+function toN(kind, f, v) {          // app value → Notion value; undefined = linked item not in Notion yet
+  if (!isRel(kind, f)) return norm(v);
+  if (!v) return null;
+  if (String(v).startsWith('n:')) return v.slice(2);
+  const t = byId(REL[f], v);
+  if (!t || t.del) return null;
+  return t.nid || undefined;
+}
+function fromN(kind, f, v) {        // Notion value → app value (unknown links are kept as 'n:<id>')
+  if (!isRel(kind, f) || !v) return norm(v);
+  const t = S.items[REL[f]].find(x => x.nid === v);
+  return t ? t.id : 'n:' + v;
+}
+function fixRefs() {
+  for (const kind of ORDER) for (const it of S.items[kind]) for (const f of FIELDS[kind]) {
+    const v = it.f[f];
+    if (isRel(kind, f) && typeof v === 'string' && v.startsWith('n:')) { const t = S.items[REL[f]].find(x => x.nid === v.slice(2)); if (t) it.f[f] = t.id; }
+  }
+}
+function merge(kind, row) {
+  let it = S.items[kind].find(x => x.nid === row.nid);
+  if (!it) { if (S.ignore.includes(row.nid)) return; it = { id: uid(), nid: row.nid, f: {}, nf: {}, nd: {}, at: 0 }; S.items[kind].push(it); }
+  it.url = row.url;
+  for (const [k, v] of Object.entries(row.f)) {
+    if (it.nd[k]) continue;                        // waiting to go out: nf keeps the OLD Notion value
+    it.f[k] = fromN(kind, k, v); it.nf[k] = v;
+  }
+}
+async function pullKind(kind, full) {
+  const since = !full && S.meta.pulled[kind] ? '&since=' + encodeURIComponent(S.meta.pulled[kind]) : '';
+  const seen = new Set(); let cursor = null, now = null;
+  do {
+    const r = await api(`/pull?kind=${kind}${since}${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`);
+    now ??= r.now;
+    for (const row of r.rows) { seen.add(row.nid); merge(kind, row); }
+    cursor = r.next_cursor;
+  } while (cursor);
+  if (full) S.items[kind] = S.items[kind].filter(it => !it.nid || seen.has(it.nid) || it.del || Object.keys(it.nd).length);
+  S.meta.pulled[kind] = now;
+}
+async function syncAll(full) {
+  if (!connected() || syncing) return;
+  syncing = true; setSync();
+  try {
+    for (const tier of TIERS) for (const k of tier) await pullKind(k, full);
+    fixRefs(); S.meta.lastPull = Date.now(); syncErr = null; save();
+  } catch (e) { syncErr = e.message; }
+  syncing = false; render();
+  if (!syncErr) await push(); else setSync();
+}
+function schedulePush(ms = 2000) { if (!connected()) return setSync(); clearTimeout(pushT); pushT = setTimeout(push, ms); setSync(); }
+function change(kind, it) {
+  if (it.del) {
+    if (!it.nid) { S.items[kind] = S.items[kind].filter(x => x !== it); return null; }
+    return { kind, nid: it.nid, delete: true };
+  }
+  const set = {}, old = {};
+  if (!it.nid) {                                   // create: every field with a value
+    for (const k of FIELDS[kind]) { const v = toN(kind, k, it.f[k]); if (v === undefined) return null; if (v != null) set[k] = v; }
+    return { kind, nid: null, set, at: new Date(it.at || Date.now()).toISOString() };
+  }
+  for (const k of Object.keys(it.nd)) {
+    if (!FIELDS[kind].includes(k)) { delete it.nd[k]; continue; }
+    const v = toN(kind, k, it.f[k]); if (v === undefined) continue;   // linked item not created yet: next round
+    set[k] = v; old[k] = it.nf[k] ?? null;
+  }
+  return Object.keys(set).length ? { kind, nid: it.nid, set, old, at: new Date(it.at || Date.now()).toISOString() } : null;
+}
+function applyResult(kind, it, c, res) {
+  if (res.gone) { S.items[kind] = S.items[kind].filter(x => x !== it); return 0; }
+  if (res.error) { it.err = res.error; it.failed = true; return 0; }
+  it.err = null;
+  const row = res.row, kept = res.keptNotion || [];
+  it.nid = row.nid; it.url = row.url;
+  for (const k of res.skipped || []) delete it.nd[k];
+  for (const [k, v] of Object.entries(row.f)) {
+    const sent = k in c.set;
+    if (sent && !kept.includes(k)) {               // ours went through (unless edited again meanwhile)
+      if (same(toN(kind, k, it.f[k]), c.set[k])) delete it.nd[k];
+      it.nf[k] = v; continue;
+    }
+    if (it.nd[k] && !sent) continue;               // a newer local edit is waiting
+    it.f[k] = fromN(kind, k, v); it.nf[k] = v; delete it.nd[k];
+  }
+  if (!c.nid) for (const k of Object.keys(it.nd)) if (same(toN(kind, k, it.f[k]), c.set[k] ?? null)) delete it.nd[k];
+  return kept.length ? 1 : 0;
+}
+async function push() {
+  if (!connected()) return setSync();
+  if (pushing) { pushAgain = true; return; }
+  if (!navigator.onLine) { syncErr = 'Offline'; return setSync(); }
+  pushing = true; setSync();
+  let conflicts = 0, sent = 0;
+  try {
+    for (const tier of TIERS) for (let round = 0; round < 40; round++) {
+      const batch = [];
+      for (const kind of tier) for (const it of [...S.items[kind]]) {
+        if (batch.length >= 12) break;
+        if (!pending(it) || it.failed || it._sent) continue;
+        const c = change(kind, it);
+        if (c) { it._sent = 1; batch.push({ kind, it, c: { ...c, ref: it.id } }); }
+      }
+      if (!batch.length) break;
+      let r;
+      try { r = await api('/push', { method: 'POST', body: JSON.stringify({ changes: batch.map(b => b.c) }) }); }
+      finally { batch.forEach(b => delete b.it._sent); }
+      for (const b of batch) { const res = r.results.find(x => x.ref === b.it.id) || { error: 'No answer' }; conflicts += applyResult(b.kind, b.it, b.c, res); sent++; }
+      save();
+    }
+    S.meta.lastSync = Date.now(); syncErr = null;
+  } catch (e) { syncErr = e.message; }
+  pushing = false; setSync();
+  if (sent) render();
+  if (conflicts) toast(`${conflicts} item${conflicts > 1 ? 's were' : ' was'} also changed in Notion; the newer edit was kept.`, 4200);
+  if (pushAgain) { pushAgain = false; schedulePush(400); }
+}
+function syncState() {
+  if (!connected()) return { c: '', t: 'Not connected' };
+  const n = ORDER.reduce((a, k) => a + S.items[k].filter(x => pending(x) && !x.failed).length, 0);
+  const bad = ORDER.reduce((a, k) => a + S.items[k].filter(x => x.failed).length, 0);
+  if (syncing || pushing) return { c: 'busy', t: 'Syncing…' };
+  if (syncErr) return { c: 'err', t: syncErr === 'Offline' ? 'Offline' : 'Sync error' };
+  if (bad) return { c: 'err', t: `${bad} not synced` };
+  if (n) return { c: 'wait', t: `${n} waiting` };
+  return { c: 'ok', t: 'Synced ' + ago(Math.max(S.meta.lastSync, S.meta.lastPull)) };
+}
+const ago = t => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : new Date(t).toLocaleDateString('en-CA'); };
+function setSync() { const s = syncState(); $$('.pill').forEach(p => { p.className = 'pill ' + s.c; p.querySelector('span').textContent = s.t; p.title = syncErr || ''; }); }
+addEventListener('online', () => { if (KEY && connected()) { syncErr = null; syncAll(false); } });
+setInterval(() => { if (KEY) setSync(); }, 30e3);
+
+/* =====================================================================================
+   Maths (computed here from the rows, so it works offline and for new items)
+   Balance = initial + income − expenses + transfers in − transfers out ± open debts.
+   ===================================================================================== */
+const remaining = d => d.f.status === 'Settled' ? 0 : Math.max(0, num(d.f.amount) - num(d.f.repaid));
+const debtEffect = d => d.f.type === 'I Owe Them' ? remaining(d) : d.f.type === 'They Owe Me' ? -remaining(d) : 0;
+function balances() {
+  const bal = {};
+  for (const a of live('accounts')) bal[a.id] = num(a.f.initial);
+  for (const x of live('expenses')) if (x.f.account in bal) bal[x.f.account] -= num(x.f.amount);
+  for (const x of live('income')) if (x.f.account in bal) bal[x.f.account] += num(x.f.amount);
+  for (const x of live('transfers')) { const a = num(x.f.amount); if (x.f.from in bal) bal[x.f.from] -= a; if (x.f.to in bal) bal[x.f.to] += a; }
+  for (const d of live('debts')) if (d.f.account in bal) bal[d.f.account] += debtEffect(d);
+  for (const k in bal) bal[k] = r2(bal[k]);
+  return bal;
+}
+function monthTot(m) {
+  let inc = 0, exp = 0;
+  for (const x of live('income')) if (ym(x.f.date) === m) inc += num(x.f.amount);
+  for (const x of live('expenses')) if (ym(x.f.date) === m) exp += num(x.f.amount);
+  return { m, inc: r2(inc), exp: r2(exp), net: r2(inc - exp), rate: inc > 0 ? (inc - exp) / inc : null };
+}
+function catSpent(m) {
+  const out = {};
+  for (const x of live('expenses')) if (ym(x.f.date) === m) { const k = byId('categories', x.f.category) ? x.f.category : ''; out[k] = (out[k] || 0) + num(x.f.amount); }
+  return out;
+}
+const budgetStatus = (spent, budget) => {
+  if (!budget) return { c: '', t: 'No budget', f: 'neutral' };
+  const p = spent / budget;
+  if (p > 1) return { c: 'bad', t: '✕ Over by ' + fmt(spent - budget) };
+  if (p >= .8) return { c: 'warn', t: '! Near limit' };
+  return { c: 'good', t: '✓ On track' };
+};
+const CYC = { Weekly: 52 / 12, Monthly: 1, Quarterly: 1 / 3, Yearly: 1 / 12, 'One-time': 0 };
+const myPrice = s => s.f.shared != null ? num(s.f.shared) : num(s.f.price);
+const subMonthly = s => myPrice(s) * (CYC[s.f.cycle] ?? 1);
+function addMonths(start, n) {
+  const [y, m, d] = start.split('-').map(Number), t = new Date(y, m - 1 + n, 1);
+  const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+  return iso(new Date(t.getFullYear(), t.getMonth(), Math.min(d, last)));
+}
+function nextPay(s) {
+  if (s.f.status !== 'Active' || !s.f.start) return null;
+  const t = today(), c = s.f.cycle || 'Monthly';
+  if (c === 'One-time') return s.f.start >= t ? s.f.start : null;
+  if (c === 'Weekly') { const n = Math.max(0, Math.ceil(days(s.f.start, t) / 7)); const d = new Date(s.f.start + 'T00:00'); d.setDate(d.getDate() + 7 * n); return iso(d); }
+  const step = c === 'Quarterly' ? 3 : c === 'Yearly' ? 12 : 1;
+  for (let n = 0; n < 2400; n += step) { const d = addMonths(s.f.start, n); if (d >= t) return d; }
+  return null;
+}
+const goalNow = g => r2(num(g.f.initial) + live('transfers').filter(x => x.f.goal === g.id).reduce((a, x) => a + num(x.f.amount), 0));
+function txns() {
+  const out = [];
+  for (const k of ['expenses', 'income', 'transfers']) for (const it of live(k)) out.push({ k, it, d: it.f.date || '' });
+  return out.sort((a, b) => b.d.localeCompare(a.d) || (b.it.at || 0) - (a.it.at || 0));
+}
+const sortByName = list => list.slice().sort((a, b) => String(a.f.name || '').localeCompare(String(b.f.name || '')));
+
+/* =====================================================================================
+   Charts: grouped bars (income vs expenses), thin marks, 4px rounded tops, one axis,
+   legend always shown, hover/focus tooltip per month. Labels go in with textContent.
+   ===================================================================================== */
+function niceMax(v) { if (v <= 0) return 100; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p; return 10 * p; }
+const kfmt = v => v >= 1000 ? '$' + (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : '$' + Math.round(v);
+function topBar(x, y, w, h, r = 4) { if (h <= 0) return ''; r = Math.min(r, h, w / 2); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+function barChart(data) {
+  const narrow = innerWidth < 600, W = narrow ? 360 : 640, H = narrow ? 210 : 230, pl = 40, pr = 6, pt = 10, pb = 26, iw = W - pl - pr, ih = H - pt - pb;
+  const max = niceMax(Math.max(...data.map(d => Math.max(d.inc, d.exp)), 0));
+  const y = v => pt + ih - (v / max) * ih, gw = iw / data.length, bw = Math.max(4, Math.min(20, gw * .28));
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Income and expenses by month">`;
+  for (const t of [0, .5, 1]) { const yy = y(max * t); s += `<line class="${t ? 'gl' : 'ax'}" x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}"/><text x="${pl - 8}" y="${yy + 4}" text-anchor="end">${kfmt(max * t)}</text>`; }
+  data.forEach((d, i) => {
+    const cx = pl + gw * i + gw / 2, x1 = cx - bw - 1, x2 = cx + 1;
+    const tip = esc(JSON.stringify({ h: ymLabel(d.m), r: [['Income', fmt(d.inc), 'var(--inc)'], ['Expenses', fmt(d.exp), 'var(--exp)'], ['Net', fmt(d.net), '']] }));
+    s += `<g class="grp" tabindex="0" data-tip="${tip}"><rect class="hit" x="${pl + gw * i + 1}" y="${pt}" width="${gw - 2}" height="${ih}" fill="transparent" rx="6"/>`
+      + `<path d="${topBar(x1, y(d.inc), bw, ih + pt - y(d.inc))}" fill="var(--inc)"/><path d="${topBar(x2, y(d.exp), bw, ih + pt - y(d.exp))}" fill="var(--exp)"/></g>`
+      + `<text x="${cx}" y="${H - 8}" text-anchor="middle">${esc(ymLabel(d.m, true))}</text>`;
+  });
+  return `<div class="legend"><span><i style="background:var(--inc)"></i>Income</span><span><i style="background:var(--exp)"></i>Expenses</span></div>${s}</svg>`;
+}
+function hbars(list, empty = 'Nothing yet') {
+  if (!list.length) return `<div class="empty">${empty}</div>`;
+  const max = Math.max(...list.map(x => x.v), 1);
+  return '<div class="list">' + list.map(x => `<div class="brow"><div class="l"><b>${esc(x.label)}</b><span>${money(x.v)}${x.sub ? ' · ' + esc(x.sub) : ''}</span></div><div class="bar"><i style="width:${(x.v / max * 100).toFixed(1)}%"></i></div></div>`).join('') + '</div>';
+}
+function showTip(el, x, y) {
+  let d; try { d = JSON.parse(el.dataset.tip); } catch { return; }
+  const tip = $('#tip'); tip.replaceChildren();
+  const h = document.createElement('div'); h.className = 'h'; h.textContent = d.h; tip.appendChild(h);
+  for (const [label, val, color] of d.r) {
+    const r = document.createElement('div'); r.className = 'r';
+    const sp = document.createElement('span'); if (color) { const k = document.createElement('i'); k.style.background = color; sp.appendChild(k); }
+    sp.appendChild(document.createTextNode(label));
+    const b = document.createElement('b'); b.textContent = val; if ($('body').classList.contains('priv')) b.style.filter = 'blur(6px)';
+    r.append(sp, b); tip.appendChild(r);
+  }
+  tip.style.display = 'block';
+  const w = tip.offsetWidth, hh = tip.offsetHeight;
+  tip.style.left = Math.min(innerWidth - w - 8, Math.max(8, x + 14)) + 'px';
+  tip.style.top = Math.max(8, y - hh - 12) + 'px';
+}
+document.addEventListener('pointermove', e => { const g = e.target.closest?.('[data-tip]'); if (g) showTip(g, e.clientX, e.clientY); else $('#tip').style.display = 'none'; });
+document.addEventListener('focusin', e => { const g = e.target.closest?.('[data-tip]'); if (g) { const r = g.getBoundingClientRect(); showTip(g, r.left + r.width / 2, r.top); } });
+document.addEventListener('focusout', () => { $('#tip').style.display = 'none'; });
+
+/* =====================================================================================
+   Views
+   ===================================================================================== */
+const NAV = [['overview', 'Overview', 'home'], ['activity', 'Activity', 'list'], ['accounts', 'Accounts', 'wallet'], ['budget', 'Budget', 'pie'],
+  ['subscriptions', 'Subscriptions', 'repeat'], ['goals', 'Goals', 'target'], ['debts', 'Debts & Loans', 'users'], ['reports', 'Reports', 'chart'], ['settings', 'Settings', 'gear']];
+let view = 'overview';
+const F = { m: '', type: 'all', acc: '', cat: '', q: '' };   // activity filters
+let BM = '', RM = '';                                        // budget / report month
+const pillHtml = () => `<button class="pill" data-act="syncNow" title=""><i></i><span></span></button>`;
+const toolsHtml = () => `<button class="btn icon" data-act="priv" title="Hide amounts (privacy)">${I(S.settings.priv ? 'eyeoff' : 'eye')}</button><button class="btn icon" data-act="lock" title="Lock now">${I('lock')}</button>`;
+function chrome() {
+  $('#side').innerHTML = `<div class="brand"><span class="mk">${I('card')}</span><span>OPU<b>/</b>FIN</span></div>
+    <button class="btn pri" data-act="add" style="margin-bottom:10px">${I('plus')} Add transaction</button>
+    ${NAV.map(([k, t, ic]) => `<button class="nav${view === k ? ' on' : ''}" data-go="${k}">${I(ic)}${t}</button>`).join('')}
+    <div class="side-foot">${pillHtml()}<div class="tools">${toolsHtml()}</div></div>`;
+  const tab = (k, t, ic) => `<button class="${view === k ? 'on' : ''}" data-go="${k}">${I(ic)}${t}</button>`;
+  const inMore = !['overview', 'activity', 'budget'].includes(view);
+  $('#tabs').innerHTML = tab('overview', 'Home', 'home') + tab('activity', 'Activity', 'list')
+    + `<button class="add" data-act="add" aria-label="Add transaction">${I('plus')}</button>` + tab('budget', 'Budget', 'pie')
+    + `<button class="${inMore ? 'on' : ''}" data-act="more">${I('more')}More</button>`;
+  document.body.classList.toggle('priv', !!S.settings.priv);
+}
+const mbar = () => `<div class="mbar"><div class="brand"><span class="mk">${I('card')}</span><span>OPU<b>/</b>FIN</span></div><div class="tools">${pillHtml()}${toolsHtml()}</div></div>`;
+const head = (title, sub, acts = '') => `${mbar()}<header class="top"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="acts">${acts}</div></header>`;
+const syncMark = it => it.failed ? `<span class="failed" title="${esc(it.err)}">⚠ not synced</span>` : pending(it) && connected() ? '<span class="pend" title="Waiting to sync"></span>' : '';
+const mnav = (m, act) => `<div class="mnav"><button data-act="${act}" data-d="-1" aria-label="Previous month">${I('left')}</button><b>${ymLabel(m)}</b><button data-act="${act}" data-d="1" aria-label="Next month">${I('right')}</button></div>`;
+
+function txRow(t) {
+  const f = t.it.f; let ic, sub, amt;
+  if (t.k === 'expenses') { ic = 'out'; sub = [nameOf('categories', f.category) || 'Uncategorized', nameOf('accounts', f.account)].filter(Boolean).join(' · '); amt = money(-num(f.amount)); }
+  else if (t.k === 'income') { ic = 'in'; sub = [f.source, nameOf('accounts', f.account)].filter(Boolean).join(' · '); amt = money(num(f.amount), { sign: 1, cls: 'pos' }); }
+  else { ic = 'swap'; sub = `${nameOf('accounts', f.from) || f.fromP || '?'} → ${nameOf('accounts', f.to) || f.toP || nameOf('goals', f.goal) || '?'}${f.type ? ' · ' + f.type : ''}`; amt = money(num(f.amount), { cls: 'neu' }); }
+  return `<button class="row" data-act="tx" data-k="${t.k}" data-id="${t.it.id}"><span class="ic ${ic}">${I(ic === 'in' ? 'up' : ic === 'out' ? 'down' : 'swap')}</span><span class="t"><b>${esc(f.name || 'Untitled')}</b><small>${esc(sub)}${syncMark(t.it)}</small></span><span class="a">${amt}</span></button>`;
+}
+function emptyStart() {
+  return `<div class="card"><div class="empty"><b>Nothing here yet</b>${connected() ? 'Syncing with Notion… or add your first transaction.' : 'Connect your Notion Finance Tracker in Settings to load your data, or start adding here.'}
+    <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">${connected() ? '' : `<button class="btn pri" data-go="settings">Connect Notion</button>`}<button class="btn" data-act="add">${I('plus')} Add transaction</button></div></div></div>`;
+}
+
+const VIEWS = {
+  overview() {
+    const m = curYM(), t = monthTot(m), bal = balances(), A = live('accounts');
+    if (!A.length && !txns().length) return head('Overview', ymLabel(m)) + emptyStart();
+    const accSum = Object.values(bal).reduce((a, b) => a + b, 0);
+    const owedMe = live('debts').filter(d => d.f.type === 'They Owe Me').reduce((a, d) => a + remaining(d), 0);
+    const iOwe = live('debts').filter(d => d.f.type === 'I Owe Them').reduce((a, d) => a + remaining(d), 0);
+    const net = accSum + owedMe - iOwe;
+    const months = Array.from({ length: 6 }, (_, i) => monthTot(ymAdd(m, i - 5)));
+    const spent = catSpent(m), cats = live('categories').map(c => ({ c, s: spent[c.id] || 0 })).filter(x => x.s || num(x.c.f.budget)).sort((a, b) => b.s - a.s).slice(0, 5);
+    const subs = live('subscriptions').map(s => ({ s, d: nextPay(s) })).filter(x => x.d && days(today(), x.d) <= 14).sort((a, b) => a.d.localeCompare(b.d));
+    const recent = txns().slice(0, 7);
+    const order = OPT.accType;
+    return head('Overview', `${ymLabel(m)} so far`, `<button class="btn" data-go="reports">${I('chart')} Reports</button>`) + `
+    <div class="stats">
+      <div class="card stat"><div class="k">Net worth</div><div class="v">${money(net)}</div><div class="s">Accounts ${money(accSum)}${owedMe ? ' · owed to you ' + money(owedMe) : ''}${iOwe ? ' · you owe ' + money(iOwe) : ''}</div></div>
+      <div class="card stat"><div class="k">Income this month</div><div class="v">${money(t.inc)}</div><div class="s">${ymLabel(ymAdd(m, -1), true)}: ${money(monthTot(ymAdd(m, -1)).inc)}</div></div>
+      <div class="card stat"><div class="k">Spent this month</div><div class="v">${money(t.exp)}</div><div class="s">${ymLabel(ymAdd(m, -1), true)}: ${money(monthTot(ymAdd(m, -1)).exp)}</div></div>
+      <div class="card stat"><div class="k">Saved</div><div class="v">${money(t.net)}</div><div class="s">Savings rate ${pct(t.rate)}${t.rate != null ? (t.rate >= .2 ? ' · <span class="tag good">✓ 20%+</span>' : t.rate < 0 ? ' · <span class="tag bad">✕ spent more</span>' : '') : ''}</div></div>
+    </div>
+    <div class="cols">
+      <div class="stack">
+        <div class="card"><h3>Income vs expenses <a class="lnk" href="#reports">Table in Reports →</a></h3>${barChart(months)}</div>
+        <div class="card"><h3>Recent activity <a class="lnk" href="#activity">See all →</a></h3>${recent.length ? '<div class="list">' + recent.map(txRow).join('') + '</div>' : '<div class="empty">No transactions yet</div>'}</div>
+      </div>
+      <div class="stack">
+        <div class="card"><h3>Accounts <a class="lnk" href="#accounts">Manage →</a></h3>${A.length ? '<div class="list">' + A.slice().sort((a, b) => order.indexOf(a.f.type) - order.indexOf(b.f.type)).map(a => `<button class="row" data-act="acc" data-id="${a.id}"><span class="ic">${I(a.f.type === 'Credit Card' ? 'card' : 'wallet')}</span><span class="t"><b>${esc(a.f.name || 'Untitled')}</b><small>${esc(a.f.type || '')}${syncMark(a)}</small></span><span class="a">${money(bal[a.id])}</span></button>`).join('') + '</div>' : '<div class="empty">No accounts</div>'}</div>
+        <div class="card"><h3>Budget <a class="lnk" href="#budget">${ymLabel(m, true)} →</a></h3>${cats.length ? cats.map(({ c, s }) => { const b = num(c.f.budget), st = budgetStatus(s, b); return `<div class="brow"><div class="l"><b>${esc(c.f.name)}</b><span>${money(s)}${b ? ' / ' + money(b) : ''}</span></div><div class="bar"><i class="${st.c}" style="width:${b ? Math.min(100, s / b * 100) : 0}%"></i></div><div class="m"><span>${st.c ? `<span class="tag ${st.c}">${esc(st.t)}</span>` : esc(st.t)}</span><span>${b ? pct(s / b) : ''}</span></div></div>`; }).join('') : '<div class="empty">No budgets set</div>'}</div>
+        <div class="card"><h3>Due in the next 14 days <a class="lnk" href="#subscriptions">All →</a></h3>${subs.length ? '<div class="list">' + subs.map(({ s, d }) => { const n = days(today(), d); return `<button class="row" data-act="sub" data-id="${s.id}"><span class="ic">${I('repeat')}</span><span class="t"><b>${esc(s.f.name)}</b><small>${dShort(d)} · ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + n + ' days'}</small></span><span class="a">${money(myPrice(s))}</span></button>`; }).join('') + '</div>' : '<div class="empty">Nothing due soon</div>'}</div>
+      </div>
+    </div>`;
+  },
+
+  activity() {
+    const all = txns(), q = F.q.trim().toLowerCase();
+    const monthsIn = [...new Set([curYM(), ...all.map(t => ym(t.d)).filter(Boolean)])].sort().reverse();
+    if (F.m === '') F.m = curYM();
+    const list = all.filter(t => {
+      const f = t.it.f;
+      if (F.m !== 'all' && ym(t.d) !== F.m) return false;
+      if (F.type !== 'all' && t.k !== F.type) return false;
+      if (F.acc && f.account !== F.acc && f.from !== F.acc && f.to !== F.acc) return false;
+      if (F.cat && (t.k !== 'expenses' || (F.cat === '-' ? byId('categories', f.category) : f.category !== F.cat))) return false;
+      if (q && !`${f.name} ${f.notes || ''} ${nameOf('categories', f.category)} ${nameOf('accounts', f.account)} ${f.source || ''} ${f.fromP || ''} ${f.toP || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const inc = list.filter(t => t.k === 'income').reduce((a, t) => a + num(t.it.f.amount), 0), exp = list.filter(t => t.k === 'expenses').reduce((a, t) => a + num(t.it.f.amount), 0);
+    let html = '', lastD = null;
+    const shown = list.slice(0, 400);
+    for (const t of shown) {
+      if (t.d !== lastD) {
+        const dayTot = list.filter(x => x.d === t.d).reduce((a, x) => a + (x.k === 'income' ? num(x.it.f.amount) : x.k === 'expenses' ? -num(x.it.f.amount) : 0), 0);
+        html += `${lastD !== null ? '</div>' : ''}<div class="day"><span>${dLabel(t.d)}</span><span>${dayTot ? money(dayTot, { sign: 1 }) : ''}</span></div><div class="list">`; lastD = t.d;
+      }
+      html += txRow(t);
+    }
+    if (lastD !== null) html += '</div>';
+    const chip = (v, t) => `<button class="chip${F.type === v ? ' on' : ''}" data-act="ftype" data-v="${v}">${t}</button>`;
+    return head('Activity', `${list.length} transaction${list.length === 1 ? '' : 's'} · in ${money(inc)} · out ${money(exp)}`, `<button class="btn pri" data-act="add">${I('plus')} Add</button>`) + `
+    <div class="filters">
+      <select data-f="m" aria-label="Month"><option value="all"${F.m === 'all' ? ' selected' : ''}>All time</option>${monthsIn.map(m => `<option value="${m}"${F.m === m ? ' selected' : ''}>${ymLabel(m)}</option>`).join('')}</select>
+      <div class="chips">${chip('all', 'All')}${chip('expenses', 'Expenses')}${chip('income', 'Income')}${chip('transfers', 'Transfers')}</div>
+      <select data-f="acc" aria-label="Account"><option value="">All accounts</option>${sortByName(live('accounts')).map(a => `<option value="${a.id}"${F.acc === a.id ? ' selected' : ''}>${esc(a.f.name)}</option>`).join('')}</select>
+      <select data-f="cat" aria-label="Category"><option value="">All categories</option><option value="-"${F.cat === '-' ? ' selected' : ''}>Uncategorized</option>${sortByName(live('categories')).map(c => `<option value="${c.id}"${F.cat === c.id ? ' selected' : ''}>${esc(c.f.name)}</option>`).join('')}</select>
+      <input data-f="q" type="search" placeholder="Search name, notes…" value="${esc(F.q)}">
+    </div>
+    <div class="card">${shown.length ? html : '<div class="empty"><b>No transactions</b>Try another month or filter.</div>'}${list.length > shown.length ? `<div class="empty">Showing the newest 400 of ${list.length}. Narrow the filters to see more.</div>` : ''}</div>`;
+  },
+
+  accounts() {
+    const bal = balances(), A = live('accounts'), order = OPT.accType;
+    const assets = A.filter(a => a.f.type !== 'Credit Card').reduce((s, a) => s + bal[a.id], 0);
+    const owed = A.filter(a => a.f.type === 'Credit Card').reduce((s, a) => s + Math.max(0, -bal[a.id]), 0);
+    const cards = A.slice().sort((a, b) => order.indexOf(a.f.type) - order.indexOf(b.f.type) || String(a.f.name).localeCompare(String(b.f.name))).map(a => {
+      const b = bal[a.id], cc = a.f.type === 'Credit Card';
+      let extra = '';
+      if (cc) {
+        const ow = Math.max(0, -b), lim = num(a.f.limit), used = lim ? ow / lim : null;
+        const st = used == null ? null : used < .3 ? ['good', '✓ Healthy'] : used < .7 ? ['warn', '! High'] : ['bad', '✕ Very high'];
+        extra = `<div class="cc"><span>Owed ${money(ow)}</span><span>${lim ? 'Available ' + money(lim - ow) : 'No limit set'}</span></div>${lim ? `<div class="bar"><i class="${st[0]}" style="width:${Math.min(100, used * 100)}%"></i></div><div class="cc"><span>Credit used ${pct(used)}</span><span class="tag ${st[0]}">${st[1]}</span></div>` : ''}`;
+      }
+      return `<button class="card acct" data-act="acc" data-id="${a.id}"><div class="ty"><span>${esc(a.f.type || 'Account')}</span>${syncMark(a)}</div><div class="nm">${esc(a.f.name || 'Untitled')}</div><div class="bal">${money(b)}</div>${extra}</button>`;
+    }).join('');
+    return head('Accounts', `Assets ${money(assets)} · card debt ${money(owed)}`, `<button class="btn pri" data-act="newAcc">${I('plus')} Account</button>`)
+      + (A.length ? `<div class="grid">${cards}</div><p class="faint" style="font-size:12.5px;margin-top:14px">Balance = starting balance + income − expenses + transfers in − transfers out ± open debts and loans. Pay a credit card with a <b>transfer</b> (From checking → To card), not an expense.</p>` : emptyStart());
+  },
+
+  budget() {
+    if (!BM) BM = curYM();
+    const spent = catSpent(BM), C = live('categories');
+    const rows = C.map(c => ({ c, s: r2(spent[c.id] || 0), b: num(c.f.budget) })).sort((a, b) => b.s - a.s || String(a.c.f.name).localeCompare(String(b.c.f.name)));
+    const totB = rows.reduce((a, x) => a + x.b, 0), totS = Object.values(spent).reduce((a, b) => a + b, 0), un = r2(spent[''] || 0);
+    const st = budgetStatus(totS, totB);
+    return head('Budget', 'Monthly budget per category, against what you spent', `${mnav(BM, 'bm')}<button class="btn pri" data-act="newCat">${I('plus')} Category</button>`) + `
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+      <div class="card stat"><div class="k">Spent</div><div class="v">${money(totS)}</div><div class="s">${st.c ? `<span class="tag ${st.c}">${esc(st.t)}</span>` : ''}</div></div>
+      <div class="card stat"><div class="k">Budgeted</div><div class="v">${money(totB)}</div><div class="s">${totB ? pct(totS / totB) + ' used' : 'Set a budget on a category'}</div></div>
+      <div class="card stat"><div class="k">Left</div><div class="v">${money(totB - totS)}</div><div class="s">${BM === curYM() ? (() => { const left = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate() - new Date().getDate() + 1; return totB > totS ? `${money((totB - totS) / left)} a day for ${left} day${left > 1 ? 's' : ''}` : ''; })() : ''}</div></div>
+    </div>
+    <div class="card">${rows.length || un ? rows.map(({ c, s, b }) => { const st = budgetStatus(s, b); return `<button class="brow" data-act="cat" data-id="${c.id}"><div class="l"><b>${esc(c.f.name || 'Untitled')}${syncMark(c)}</b><span>${money(s)}${b ? ' of ' + money(b) : ''}</span></div><div class="bar"><i class="${st.c}" style="width:${b ? Math.min(100, s / b * 100) : 0}%"></i></div><div class="m"><span>${st.c ? `<span class="tag ${st.c}">${esc(st.t)}</span>` : esc(st.t)}</span><span>${b ? (b - s >= 0 ? money(b - s) + ' left' : '') : ''}</span></div></button>`; }).join('')
+      + (un ? `<button class="brow" data-act="uncat"><div class="l"><b>Uncategorized</b><span>${money(un)}</span></div><div class="m"><span>Expenses without a category</span><span>See them →</span></div></button>` : '')
+      : '<div class="empty"><b>No categories</b>Add categories like Groceries or Rent, with a monthly budget.</div>'}</div>`;
+  },
+
+  subscriptions() {
+    const all = live('subscriptions').map(s => ({ s, d: nextPay(s) }));
+    const act = all.filter(x => x.s.f.status === 'Active'), mo = act.reduce((a, x) => a + subMonthly(x.s), 0);
+    const ord = x => (x.s.f.status === 'Active' ? 0 : x.s.f.status === 'Paused' ? 1 : 2);
+    const list = all.sort((a, b) => ord(a) - ord(b) || (a.d || '9').localeCompare(b.d || '9'));
+    return head('Subscriptions', `${act.length} active · ${money(mo)} a month · ${money(mo * 12)} a year`, `<button class="btn pri" data-act="newSub">${I('plus')} Subscription</button>`) + `
+    <div class="card">${list.length ? '<div class="list">' + list.map(({ s, d }) => {
+      const n = d ? days(today(), d) : null, cyc = s.f.cycle || 'Monthly';
+      const tag = s.f.status !== 'Active' ? `<span class="tag">${esc(s.f.status || 'No status')}</span>` : d ? `<span class="tag ${n <= 3 ? 'warn' : ''}">${n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'In ' + n + ' days'}</span>` : '';
+      return `<button class="row" data-act="sub" data-id="${s.id}"><span class="ic">${I('repeat')}</span><span class="t"><b>${esc(s.f.name || 'Untitled')}${syncMark(s)}</b><small>${esc([s.f.cat, cyc, nameOf('accounts', s.f.account), d ? 'next ' + dShort(d) : ''].filter(Boolean).join(' · '))}</small></span><span class="a">${money(myPrice(s))}<small>${s.f.shared != null ? 'your share · ' : ''}${CYC[cyc] ? fmt(subMonthly(s)) + '/mo' : 'one-time'}</small></span>${tag}</button>`;
+    }).join('') + '</div>' : '<div class="empty"><b>No subscriptions</b>Track what renews and when.</div>'}</div>`;
+  },
+
+  goals() {
+    const G = live('goals');
+    return head('Goals', 'Savings goals: starting amount + transfers linked to the goal', `<button class="btn pri" data-act="newGoal">${I('plus')} Goal</button>`)
+      + (G.length ? '<div class="grid">' + G.sort((a, b) => !!a.f.done - !!b.f.done).map(g => {
+        const cur = goalNow(g), tg = num(g.f.target), p = tg ? cur / tg : 0, dl = g.f.deadline, left = dl ? days(today(), dl) : null;
+        return `<div class="card"><div class="acct" data-act="goal" data-id="${g.id}"><div class="ty"><span>${dl ? 'By ' + dShort(dl) + (left != null && !g.f.done ? (left < 0 ? ' · <span class="tag bad">✕ past</span>' : ` · ${left} days`) : '') : 'No deadline'}</span>${g.f.done ? '<span class="tag good">✓ Completed</span>' : syncMark(g)}</div><div class="nm">${esc(g.f.name || 'Untitled')}</div><div class="bal">${money(cur)}</div>
+          <div class="bar"><i class="acc" style="width:${Math.min(100, p * 100)}%"></i></div><div class="cc"><span>${pct(p)} of ${money(tg)}</span><span>${tg > cur ? money(tg - cur) + ' to go' : ''}</span></div></div>
+          ${g.f.done ? '' : `<button class="btn sm" style="margin-top:12px" data-act="goalAdd" data-id="${g.id}">${I('plus')} Add money</button>`}</div>`;
+      }).join('') + '</div>' : `<div class="card"><div class="empty"><b>No goals yet</b>Set a target, then move money toward it with a transfer.</div></div>`);
+  },
+
+  debts() {
+    const D = live('debts'), open = D.filter(d => remaining(d) > 0), done = D.filter(d => remaining(d) <= 0);
+    const them = open.filter(d => d.f.type === 'They Owe Me'), me = open.filter(d => d.f.type === 'I Owe Them');
+    const row = d => { const r = remaining(d), od = d.f.due && d.f.due < today() && r > 0; return `<button class="row" data-act="debt" data-id="${d.id}"><span class="ic ${d.f.type === 'They Owe Me' ? 'in' : 'out'}">${I(d.f.type === 'They Owe Me' ? 'up' : 'down')}</span><span class="t"><b>${esc(d.f.name || 'Someone')}${syncMark(d)}</b><small>${esc([d.f.status, d.f.due ? 'due ' + dShort(d.f.due) : '', nameOf('accounts', d.f.account), d.f.notes].filter(Boolean).join(' · '))}</small></span><span class="a">${money(r)}<small>of ${fmt(d.f.amount)}</small></span>${od ? '<span class="tag bad">✕ Overdue</span>' : ''}</button>`; };
+    const sum = l => l.reduce((a, d) => a + remaining(d), 0);
+    return head('Debts & Loans', 'Money you lent or borrowed', `<button class="btn pri" data-act="newDebt">${I('plus')} Add</button>`) + `
+    <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+      <div class="card stat"><div class="k">Owed to you</div><div class="v">${money(sum(them))}</div><div class="s">${them.length} open</div></div>
+      <div class="card stat"><div class="k">You owe</div><div class="v">${money(sum(me))}</div><div class="s">${me.length} open</div></div>
+    </div>
+    <div class="cols"><div class="card"><h3>They owe me</h3>${them.length ? '<div class="list">' + them.map(row).join('') + '</div>' : '<div class="empty">Nobody owes you</div>'}</div>
+    <div class="card"><h3>I owe them</h3>${me.length ? '<div class="list">' + me.map(row).join('') + '</div>' : '<div class="empty">You owe nobody</div>'}</div></div>
+    ${done.length ? `<details class="card" style="margin-top:14px"><summary class="muted" style="cursor:pointer">Settled (${done.length})</summary><div class="list" style="margin-top:8px">${done.map(row).join('')}</div></details>` : ''}`;
+  },
+
+  reports() {
+    if (!RM) RM = curYM();
+    const months = Array.from({ length: 12 }, (_, i) => monthTot(ymAdd(curYM(), i - 11)));
+    const T = months.reduce((a, x) => ({ inc: a.inc + x.inc, exp: a.exp + x.exp }), { inc: 0, exp: 0 });
+    const spent = catSpent(RM), tot = Object.values(spent).reduce((a, b) => a + b, 0);
+    const cats = Object.entries(spent).map(([id, v]) => ({ label: id ? nameOf('categories', id) : 'Uncategorized', v: r2(v), sub: tot ? pct(v / tot) : '' })).sort((a, b) => b.v - a.v);
+    const src = {}; live('income').filter(x => ym(x.f.date) === RM).forEach(x => { const k = x.f.source || 'Other'; src[k] = (src[k] || 0) + num(x.f.amount); });
+    const big = live('expenses').filter(x => ym(x.f.date) === RM).sort((a, b) => num(b.f.amount) - num(a.f.amount)).slice(0, 5);
+    const active = months.filter(x => x.inc || x.exp);
+    return head('Reports', 'The last 12 months (same numbers as Notion’s Monthly Summary)') + `
+    <div class="card" style="margin-bottom:14px"><h3>Income vs expenses <small>avg spend ${money(active.length ? T.exp / active.length : 0)} / month</small></h3>${barChart(months)}</div>
+    <div class="card scroll" style="margin-bottom:14px"><table class="tbl"><thead><tr><th>Month</th><th class="n">Income</th><th class="n">Expenses</th><th class="n">Net</th><th class="n">Savings rate</th></tr></thead><tbody>
+      ${months.slice().reverse().map(x => `<tr><td>${ymLabel(x.m)}</td><td class="n">${money(x.inc)}</td><td class="n">${money(x.exp)}</td><td class="n">${money(x.net)}</td><td class="n">${pct(x.rate)}</td></tr>`).join('')}
+      <tr class="tot"><td>12 months</td><td class="n">${money(T.inc)}</td><td class="n">${money(T.exp)}</td><td class="n">${money(T.inc - T.exp)}</td><td class="n">${pct(T.inc ? (T.inc - T.exp) / T.inc : null)}</td></tr></tbody></table></div>
+    <div class="filters">${mnav(RM, 'rm')}</div>
+    <div class="cols"><div class="card"><h3>Spending by category <small>${money(tot)}</small></h3>${hbars(cats, 'No expenses this month')}</div>
+      <div class="stack"><div class="card"><h3>Income by source</h3>${hbars(Object.entries(src).map(([k, v]) => ({ label: k, v: r2(v) })).sort((a, b) => b.v - a.v), 'No income this month')}</div>
+      <div class="card"><h3>Biggest expenses</h3>${big.length ? '<div class="list">' + big.map(x => txRow({ k: 'expenses', it: x, d: x.f.date })).join('') + '</div>' : '<div class="empty">None</div>'}</div></div></div>`;
+  },
+
+  settings() {
+    const st = syncState(), p = S.meta.ping, bad = ORDER.flatMap(k => S.items[k].filter(x => x.failed).map(x => ({ k, x })));
+    const bal = balances(), diff = live('accounts').filter(a => a.f.nbal != null && Math.abs(num(a.f.nbal) - bal[a.id]) > .009 && !pending(a));
+    return head('Settings', 'Sync, security and your data') + `
+    <div class="cols"><div class="stack">
+      <div class="card"><h3>Notion sync <span class="tag ${st.c === 'ok' ? 'good' : st.c === 'err' ? 'bad' : st.c === 'wait' ? 'warn' : ''}">${esc(st.t)}</span></h3>
+        <p class="muted" style="font-size:13.5px;margin-bottom:12px">Two-way sync with your Notion Finance Tracker through your own Cloudflare Worker (setup: <code>worker/SETUP.md</code>). Edits go out ~2 s after you make them; Notion’s changes come in when you unlock, come back to the tab, or press Sync now.</p>
+        <form class="fields" data-form="sync" autocomplete="off">
+          <label class="fld w">Worker address<input name="url" type="url" placeholder="https://fin-sync.<you>.workers.dev" value="${esc(S.sync.url)}"></label>
+          <label class="fld w">Sync key<input name="key" type="password" placeholder="${S.sync.key ? '•••••••• (saved, encrypted)' : '64-character key'}" autocomplete="off"></label>
+          <div class="w" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri">Save & test</button>${connected() ? `<button type="button" class="btn" data-act="syncNow">${I('sync')} Sync now</button><button type="button" class="btn bad" data-act="disconnect">Disconnect</button>` : ''}</div>
+        </form>
+        ${p ? `<div class="ping">${Object.entries(p.kinds || {}).map(([k, v]) => `<div>${v.ok ? (v.missing ? '<span class="tag warn">!</span>' : '<span class="tag good">✓</span>') : '<span class="tag bad">✕</span>'} ${esc(k)}${v.missing ? ' <span class="faint">missing: ' + esc(v.missing.join(', ')) + '</span>' : ''}${v.error ? ' <span class="faint">' + esc(v.error) + '</span>' : ''}</div>`).join('')}<div class="faint">checked ${ago(p.at)}</div></div>` : ''}
+        ${syncErr ? `<p class="note" style="color:#ff8a8a">${esc(syncErr)}</p>` : ''}
+        ${bad.length ? `<div style="margin-top:12px"><b style="font-size:13.5px">Couldn’t sync (${bad.length})</b>${bad.slice(0, 6).map(({ k, x }) => `<div class="faint" style="font-size:12.5px">${esc(LABEL[k])} “${esc(x.f.name || 'Untitled')}”: ${esc(x.err)}</div>`).join('')}<button class="btn sm" style="margin-top:8px" data-act="retry">Retry</button></div>` : ''}
+      </div>
+      ${diff.length ? `<div class="card"><h3>Balance check vs Notion</h3><p class="muted" style="font-size:13px;margin-bottom:8px">These accounts show a different balance in Notion. Notion’s API can undercount formulas on accounts with more than 25 linked entries, so a small gap can be on Notion’s side.</p>${diff.map(a => `<div class="kv"><span>${esc(a.f.name)}</span><b>${money(bal[a.id])} here · ${money(a.f.nbal)} in Notion</b></div>`).join('')}</div>` : ''}
+    </div><div class="stack">
+      <div class="card"><h3>Security</h3>
+        <p class="muted" style="font-size:13.5px;margin-bottom:12px">Everything this app keeps on this device is encrypted (AES-256-GCM, key made from your passphrase with PBKDF2-SHA256 × 600,000). Your passphrase is never stored. The copy in Notion is protected by your Notion account.</p>
+        <label class="fld">Lock automatically after<select data-set="lockMin">${[1, 5, 15, 30, 60].map(n => `<option value="${n}"${S.settings.lockMin === n ? ' selected' : ''}>${n} minute${n > 1 ? 's' : ''} without use</option>`).join('')}</select></label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" data-act="lock">${I('lock')} Lock now</button><button class="btn" data-act="chpw">Change passphrase</button><button class="btn" data-act="priv">${I(S.settings.priv ? 'eyeoff' : 'eye')} ${S.settings.priv ? 'Show' : 'Hide'} amounts</button></div>
+      </div>
+      <div class="card"><h3>Your data</h3>
+        <div class="kv"><span>On this device</span><b>${ORDER.reduce((a, k) => a + live(k).length, 0)} items</b></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button class="btn" data-act="backup">Download encrypted backup</button><button class="btn" data-act="restore">Restore a backup</button>
+          <button class="btn" data-act="csv">Export CSV</button><button class="btn bad" data-lock="erase">Erase this device</button></div>
+        <p class="note">The backup file stays encrypted with your passphrase. The CSV is <b>not</b> encrypted: keep it somewhere safe.</p>
+      </div>
+    </div></div>`;
+  },
+};
+
+function render() {
+  if (!S) return;
+  const a = document.activeElement;
+  const keepQ = a?.matches?.('input[data-f="q"]') ? a.selectionStart : null;   // keep typing in search across re-renders
+  chrome();
+  $('#main').innerHTML = (VIEWS[view] || VIEWS.overview)();
+  if (keepQ != null) { const q = $('input[data-f="q"]'); if (q) { q.focus(); q.setSelectionRange(keepQ, keepQ); } }
+  setSync();
+}
+function go(v) { if (!VIEWS[v]) v = 'overview'; if (location.hash.slice(1) !== v) location.hash = v; else { view = v; render(); scrollTo(0, 0); } }
+let wasNarrow = innerWidth < 600;
+addEventListener('resize', () => { const n = innerWidth < 600; if (S && n !== wasNarrow && !MODAL) { wasNarrow = n; render(); } });
+addEventListener('hashchange', () => { if (!S) return; view = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'overview'; closeModal(); render(); scrollTo(0, 0); });
+
+/* =====================================================================================
+   Forms (one modal for everything)
+   ===================================================================================== */
+const DEF = {
+  expenses: [['name', 'text', 'What was it?', 1, 'w'], ['amount', 'money', 'Amount', 1], ['date', 'date', 'Date', 1], ['category', 'rel', 'Category'], ['account', 'rel', 'Paid from'], ['sub', 'rel', 'Subscription'], ['notes', 'area', 'Notes', 0, 'w']],
+  income: [['name', 'text', 'What was it?', 1, 'w'], ['amount', 'money', 'Amount', 1], ['date', 'date', 'Date', 1], ['account', 'rel', 'Into account'], ['source', 'sel:source', 'Source'], ['notes', 'area', 'Notes', 0, 'w']],
+  transfers: [['name', 'text', 'Name', 1, 'w'], ['amount', 'money', 'Amount', 1], ['date', 'date', 'Date', 1], ['from', 'rel', 'From account'], ['to', 'rel', 'To account'], ['type', 'sel:ttype', 'Type'], ['goal', 'rel', 'Toward goal'], ['fromP', 'text', 'From (person)'], ['toP', 'text', 'To (person)']],
+  accounts: [['name', 'text', 'Name', 1, 'w'], ['type', 'sel:accType', 'Type', 1], ['initial', 'num', 'Starting balance'], ['limit', 'money', 'Credit limit (cards only)']],
+  categories: [['name', 'text', 'Name', 1, 'w'], ['budget', 'money', 'Monthly budget']],
+  goals: [['name', 'text', 'Name', 1, 'w'], ['target', 'money', 'Target', 1], ['initial', 'num', 'Already saved'], ['deadline', 'date', 'Deadline'], ['done', 'check', 'Completed', 0, 'w']],
+  subscriptions: [['name', 'text', 'Name', 1, 'w'], ['price', 'money', 'Price', 1], ['shared', 'money', 'Your share (if shared)'], ['cycle', 'sel:cycle', 'Billing cycle', 1], ['start', 'date', 'Start / first billing date'], ['status', 'sel:subStatus', 'Status', 1], ['cat', 'sel:subCat', 'Category'], ['account', 'rel', 'Charged to'], ['link', 'url', 'Link to service', 0, 'w']],
+  debts: [['name', 'text', 'Person', 1, 'w'], ['type', 'sel:dType', 'Type', 1], ['status', 'sel:dStatus', 'Status', 1], ['amount', 'money', 'Amount', 1], ['repaid', 'money', 'Amount repaid'], ['due', 'date', 'Due date'], ['account', 'rel', 'Account'], ['notes', 'area', 'Notes', 0, 'w']],
+};
+const DEFAULTS = { accounts: { type: 'Checking' }, subscriptions: { cycle: 'Monthly', status: 'Active' }, debts: { type: 'They Owe Me', status: 'Pending' }, transfers: { type: 'Move Money' }, income: { source: 'Job' } };
+
+function fieldHtml(kind, [k, type, label, req, cls], v) {
+  const r = req ? ' required' : '', w = cls ? ` ${cls}` : '';
+  let inp;
+  if (type === 'area') inp = `<textarea name="${k}">${esc(v ?? '')}</textarea>`;
+  else if (type === 'check') return `<label class="fld chk${w}"><input type="checkbox" name="${k}"${v ? ' checked' : ''}> ${label}</label>`;
+  else if (type === 'rel') {
+    const list = sortByName(live(REL[k])), keep = v && !list.some(x => x.id === v) ? `<option value="${esc(v)}" selected>(linked item not on this device)</option>` : '';
+    inp = `<select name="${k}"><option value="">—</option>${keep}${list.map(x => `<option value="${x.id}"${x.id === v ? ' selected' : ''}>${esc(x.f.name || 'Untitled')}</option>`).join('')}</select>`;
+  } else if (type.startsWith('sel:')) {
+    const opts = OPT[type.slice(4)], extra = v && !opts.includes(v) ? [v] : [];
+    inp = `<select name="${k}"${r}>${req ? '' : '<option value="">—</option>'}${[...opts, ...extra].map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  } else {
+    const t = type === 'money' || type === 'num' ? 'number' : type;
+    const extra = type === 'money' ? ' step="0.01" min="0" inputmode="decimal"' : type === 'num' ? ' step="0.01" inputmode="decimal"' : '';
+    inp = `<input name="${k}" type="${t}"${extra} value="${esc(v ?? '')}"${type === 'text' ? ' maxlength="200"' : ''}>`;
+  }
+  return `<label class="fld${w}" data-k="${k}"><span>${label}${req ? '' : ' <span class="faint">(optional)</span>'}</span>${inp}<span class="err">${type === 'money' ? 'Enter an amount' : 'Required'}</span></label>`;
+}
+let MODAL = null;
+function openModal(html, onSubmit) {
+  const m = $('#modal'); m.innerHTML = html; m.classList.add('on'); MODAL = { onSubmit };
+  const f = m.querySelector('form'); if (f) f.addEventListener('submit', e => { e.preventDefault(); onSubmit?.(f); });
+  setTimeout(() => m.querySelector('input:not([type=hidden]),select,textarea')?.focus({ preventScroll: true }), 40);
+}
+function closeModal() { $('#modal').classList.remove('on'); $('#modal').innerHTML = ''; MODAL = null; }
+$('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') closeModal(); });
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && MODAL) closeModal();
+  if (KEY && !MODAL && e.key === 'n' && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) { e.preventDefault(); itemForm('expenses'); }
+});
+function readForm(kind, form) {
+  const vals = {}; let ok = true;
+  for (const [k, type, , req] of DEF[kind]) {
+    const el = form.elements[k]; if (!el) continue;
+    let v = type === 'check' ? el.checked : el.value.trim();
+    if (type === 'money' || type === 'num') v = v === '' ? null : r2(+v);
+    if (type === 'url' && v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
+    const bad = req && (v == null || v === '' || (type === 'money' && !(v > 0)));
+    form.querySelector(`[data-k="${k}"]`)?.classList.toggle('bad', !!bad);
+    if (bad) ok = false;
+    vals[k] = v === '' ? null : v;
+  }
+  return ok ? vals : null;
+}
+/* one form for every kind; new transactions get an Expense | Income | Transfer switch */
+function itemForm(kind, id, pre = {}) {
+  const it = byId(kind, id), isTx = ['expenses', 'income', 'transfers'].includes(kind);
+  const vals = it ? { ...it.f } : { ...(DEFAULTS[kind] || {}), ...(isTx ? { date: today() } : {}), ...pre };
+  if (!it && isTx) { const last = S.settings.lastAcc[kind]; if (last && byId('accounts', last)) vals[kind === 'transfers' ? 'from' : 'account'] ??= last; }
+  const title = (it ? 'Edit ' : 'New ') + LABEL[kind];
+  const seg = !it && isTx ? `<div class="seg">${[['expenses', 'Expense'], ['income', 'Income'], ['transfers', 'Transfer']].map(([k, t]) => `<button type="button" class="${k === kind ? 'on' : ''}" data-seg="${k}">${t}</button>`).join('')}</div>` : '';
+  let note = '';
+  if (kind === 'transfers') note = '<p class="note">Paying a credit card? From = the account you pay with, To = the card, type “Credit Card Payment”.</p>';
+  if (kind === 'accounts' && it && it.f.nbal != null) { const b = balances()[it.id]; note = `<p class="note">Balance here ${fmt(b)}${Math.abs(num(it.f.nbal) - b) > .009 ? ` · Notion shows ${fmt(it.f.nbal)}` : ' · matches Notion'}</p>`; }
+  if (it?.url) note += `<p class="note"><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Open in Notion ↗</a>${it.err ? ` · <span style="color:#ff8a8a">${esc(it.err)}</span>` : ''}</p>`;
+  const extraBtns = kind === 'subscriptions' && it ? `<button type="button" class="btn" data-act="logCharge" data-id="${it.id}">Log a charge</button>` : kind === 'goals' && it && !it.f.done ? `<button type="button" class="btn" data-act="goalAdd" data-id="${it.id}">Add money</button>` : kind === 'accounts' && it ? `<button type="button" class="btn" data-act="accTx" data-id="${it.id}">View activity</button>` : '';
+  openModal(`<form class="sheet" novalidate autocomplete="off"><div class="hd"><h2>${title}</h2><button type="button" class="btn icon" data-act="close" aria-label="Close">${I('x')}</button></div>${seg}
+    <div class="fields">${DEF[kind].map(d => fieldHtml(kind, d, vals[d[0]])).join('')}</div>${note}
+    <div class="ft">${it ? `<button type="button" class="btn bad grow" data-act="del">Delete</button>` : ''}${extraBtns}<button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">${it ? 'Save' : 'Add'}</button></div></form>`, form => {
+    const v = readForm(kind, form); if (!v) return;
+    if (kind === 'debts') {   // keep the status in step with what was repaid
+      if (v.amount > 0 && num(v.repaid) >= v.amount) v.status = 'Settled';
+      else if (num(v.repaid) > 0 && v.status === 'Pending') v.status = 'Partially Paid';
+    }
+    if (kind === 'transfers' && v.from && v.from === v.to) { toast('From and To are the same account.'); return; }
+    const saved = upsert(kind, id, v);
+    if (isTx && !id) { const a = kind === 'transfers' ? v.from : v.account; if (a) S.settings.lastAcc[kind] = a; save(); }
+    closeModal(); toast(id ? 'Saved' : `${LABEL[kind][0].toUpperCase() + LABEL[kind].slice(1)} added`);
+    return saved;
+  });
+  const m = $('#modal');
+  m.querySelectorAll('[data-seg]').forEach(b => b.addEventListener('click', () => {
+    const f = m.querySelector('form'), carry = { name: f.elements.name.value, amount: f.elements.amount.value, date: f.elements.date.value };
+    itemForm(b.dataset.seg, null, { ...pre, ...carry });
+  }));
+  m.querySelector('[data-act="del"]')?.addEventListener('click', () => {
+    const links = kind === 'accounts' ? txns().filter(t => [t.it.f.account, t.it.f.from, t.it.f.to].includes(id)).length : 0;
+    if (!confirm(`Delete this ${LABEL[kind]}?${links ? ` ${links} transactions are linked to it.` : ''}${it.nid ? ' It moves to Notion’s trash (restorable there for 30 days).' : ''}`)) return;
+    removeItem(kind, id); closeModal(); toast('Deleted');
+  });
+}
+
+/* change passphrase / restore backup */
+function pwForm() {
+  openModal(`<form class="sheet" autocomplete="off"><div class="hd"><h2>Change passphrase</h2><button type="button" class="btn icon" data-act="close">${I('x')}</button></div>
+    <div class="fields"><label class="fld w">Current passphrase<input name="a" type="password" autocomplete="current-password"></label>
+    <label class="fld w">New passphrase (${MIN_PW}+ characters)<input name="b" type="password" autocomplete="new-password"></label>
+    <label class="fld w">New passphrase again<input name="c" type="password" autocomplete="new-password"></label></div><p class="note" id="pwMsg"></p>
+    <div class="ft"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Change</button></div></form>`, async f => {
+    const msg = $('#pwMsg'), [a, b, c] = ['a', 'b', 'c'].map(k => f.elements[k].value);
+    if (b.length < MIN_PW) return (msg.textContent = `Use at least ${MIN_PW} characters.`);
+    if (b !== c) return (msg.textContent = 'The new entries don’t match.');
+    msg.textContent = 'Checking…';
+    try { await unseal(readVault(), await deriveKey(a, b64d(VAULT.salt), VAULT.iter)); } catch { return (msg.textContent = 'The current passphrase is wrong.'); }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    KEY = await deriveKey(b, salt, ITER); VAULT = { salt: b64e(salt), iter: ITER }; await persist();
+    closeModal(); toast('Passphrase changed. Old backups still open with the old one.', 4000);
+  });
+}
+function restoreForm() {
+  openModal(`<form class="sheet" autocomplete="off"><div class="hd"><h2>Restore a backup</h2><button type="button" class="btn icon" data-act="close">${I('x')}</button></div>
+    <p class="muted" style="font-size:13.5px;margin-bottom:12px">This replaces the data on this device with the backup. If Notion sync is on, Notion’s newer data comes back in on the next sync.</p>
+    <div class="fields"><label class="fld w">Backup file<input name="file" type="file" accept=".json,application/json"></label>
+    <label class="fld w">The passphrase it was made with<input name="pw" type="password"></label></div><p class="note" id="rsMsg"></p>
+    <div class="ft"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Restore</button></div></form>`, async f => {
+    const msg = $('#rsMsg'), file = f.elements.file.files[0];
+    if (!file) return (msg.textContent = 'Choose a file.');
+    msg.textContent = 'Opening…';
+    try {
+      const v = JSON.parse(await file.text()); if (!v.ct || !v.salt) throw new Error('Not an OPU/FIN backup.');
+      let data; try { data = await unseal(v, await deriveKey(f.elements.pw.value, b64d(v.salt), v.iter)); } catch { throw new Error('Wrong passphrase for this backup.'); }
+      const keepSync = S.sync; S = data; migrate(); if (!connected()) S.sync = keepSync;
+      await persist(); closeModal(); render(); toast('Backup restored'); if (connected()) syncAll(true);
+    } catch (x) { msg.textContent = x.message; }
+  });
+}
+function csvExport() {
+  if (!confirm('The CSV file is NOT encrypted. Download it anyway?')) return;
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Date', 'Type', 'Name', 'Amount', 'Account', 'To account', 'Category', 'Source/Type', 'Notes']];
+  for (const t of txns().reverse()) {
+    const f = t.it.f;
+    rows.push([f.date, LABEL[t.k], f.name, t.k === 'expenses' ? -num(f.amount) : num(f.amount), nameOf('accounts', t.k === 'transfers' ? f.from : f.account), t.k === 'transfers' ? nameOf('accounts', f.to) : '', nameOf('categories', f.category), f.source || f.type || '', f.notes || '']);
+  }
+  download(`opu-fin-${today()}.csv`, rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
+}
+
+/* =====================================================================================
+   Actions (data-act / data-go clicks)
+   ===================================================================================== */
+const A = {
+  close: closeModal, lock,
+  add: () => itemForm('expenses'),
+  more: () => openModal(`<div class="sheet"><div class="hd"><h2>Menu</h2><button class="btn icon" data-act="close">${I('x')}</button></div><div class="menu">${NAV.filter(([k]) => !['overview', 'activity', 'budget'].includes(k)).map(([k, t, ic]) => `<button data-go="${k}">${I(ic)}${t}</button>`).join('')}</div></div>`),
+  tx: el => itemForm(el.dataset.k, el.dataset.id),
+  acc: el => itemForm('accounts', el.dataset.id), newAcc: () => itemForm('accounts'),
+  cat: el => itemForm('categories', el.dataset.id), newCat: () => itemForm('categories'),
+  sub: el => itemForm('subscriptions', el.dataset.id), newSub: () => itemForm('subscriptions'),
+  goal: el => itemForm('goals', el.dataset.id), newGoal: () => itemForm('goals'),
+  debt: el => itemForm('debts', el.dataset.id), newDebt: () => itemForm('debts'),
+  goalAdd: el => { const g = byId('goals', el.dataset.id); itemForm('transfers', null, { goal: g.id, type: 'Savings', name: 'Toward ' + (g.f.name || 'goal') }); },
+  logCharge: el => { const s = byId('subscriptions', el.dataset.id); itemForm('expenses', null, { name: s.f.name, amount: myPrice(s) || '', sub: s.id, account: s.f.account || undefined }); },
+  accTx: el => { Object.assign(F, { acc: el.dataset.id, m: 'all', type: 'all', cat: '', q: '' }); closeModal(); go('activity'); },
+  uncat: () => { Object.assign(F, { cat: '-', m: BM, type: 'expenses', acc: '', q: '' }); go('activity'); },
+  ftype: el => { F.type = el.dataset.v; render(); },
+  bm: el => { BM = ymAdd(BM, +el.dataset.d); render(); },
+  rm: el => { RM = ymAdd(RM, +el.dataset.d); render(); },
+  priv: () => { S.settings.priv = !S.settings.priv; save(); render(); },
+  syncNow: () => { if (!connected()) return go('settings'); syncErr = null; ORDER.forEach(k => S.items[k].forEach(x => { x.failed = false; })); syncAll(true); },
+  retry: () => { ORDER.forEach(k => S.items[k].forEach(x => { x.failed = false; })); push(); },
+  disconnect: () => { if (!confirm('Disconnect Notion on this device? Your data here stays.')) return; S.sync = { url: '', key: '' }; S.meta.ping = null; syncErr = null; save(); render(); },
+  chpw: pwForm, restore: restoreForm, csv: csvExport,
+  backup: async () => { await persist(); download(`opu-fin-backup-${today()}.json`, localStorage.getItem(VK)); toast('Encrypted backup downloaded'); },
+};
+document.addEventListener('click', e => {
+  if (!S) return;
+  const g = e.target.closest('[data-go]');
+  if (g) { closeModal(); go(g.dataset.go); return; }
+  const a = e.target.closest('[data-act]');
+  if (a && A[a.dataset.act]) { e.preventDefault(); A[a.dataset.act](a); }
+});
+document.addEventListener('input', e => { if (!S) return; const f = e.target.dataset?.f; if (f === 'q') { F.q = e.target.value; clearTimeout(render.qt); render.qt = setTimeout(render, 160); } });
+document.addEventListener('change', e => {
+  if (!S) return;
+  const f = e.target.dataset?.f; if (f && f !== 'q') { F[f] = e.target.value; render(); }
+  const s = e.target.dataset?.set; if (s === 'lockMin') { S.settings.lockMin = +e.target.value; save(); toast('Saved'); }
+});
+document.addEventListener('submit', async e => {
+  if (e.target.dataset?.form !== 'sync') return;
+  e.preventDefault();
+  const url = e.target.elements.url.value.trim(), key = e.target.elements.key.value.trim() || S.sync.key;
+  if (!/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)/.test(url)) return toast('The Worker address must start with https://');
+  if (!key) return toast('Paste the sync key');
+  S.sync = { url, key };
+  try { const p = await api('/ping'); S.meta.ping = { ...p, at: Date.now() }; syncErr = null; save(); toast('Connected to the Worker'); render(); syncAll(true); }
+  catch (x) { syncErr = x.message; S.meta.ping = null; save(); render(); toast(x.message, 4000); }
+});
+
+/* ---------- start ---------- */
+function enter() {
+  $('#lock').style.display = 'none'; $('#app').classList.add('on');
+  view = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'overview';
+  lastAct = Date.now(); render();
+  if (connected()) syncAll(true);
+}
+showLock();
+</script>
+</body>
+</html>
