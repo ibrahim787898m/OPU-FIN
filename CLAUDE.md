@@ -5,6 +5,7 @@ This repo is an **AI-built app**, like OPU/OS, not a learning repo. Here Claude 
 ## What it is
 - `index.html`: the whole app (HTML + CSS + vanilla JS, no build step). Meant for GitHub Pages.
 - `worker/fin-sync.js`: Cloudflare Worker, the only holder of the Notion key. Setup: `worker/SETUP.md`.
+- `OPUFIN_GUIDE.txt` (git-ignored): the owner's private guide (features, maths, sync, security, weaknesses). Update it when behaviour changes.
 - `worker/my-databases.txt` (git-ignored): the owner's Notion database ids for the `DATABASES` variable.
 - Mirrors Notion → System 01 → **Finance Tracker**: Accounts, Expenses, Income, Transfers, Categories (budget), Subscriptions, Finance Goals, Debts & Loans, plus Monthly Summary (Worker links rows to it by date).
 

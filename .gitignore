@@ -3,3 +3,6 @@ worker/my-databases.txt
 *.csv
 opu-fin-backup-*.json
 .DS_Store
+
+# private guide
+OPUFIN_GUIDE.txt
